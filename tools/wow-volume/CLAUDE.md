@@ -10,11 +10,12 @@ commands:
 
 ## Structure
 
-No addon code yet: a later session writes it. Expected shape, one folder that WoW loads as is:
+One folder that WoW loads as is, under the addon name `WowVolume`:
 
-- `WowVolume.toc` (name to be chosen by that session): the manifest (`## Interface`, `## Title`, `## SavedVariables`, then the Lua files in load order).
-- `core`: the logic with no frame, over the game's CVars (`Sound_MasterVolume`, `Sound_EnableAllSound`, `Sound_OutputDriverIndex`…) through `GetCVar` / `SetCVar` and `Sound_GameSystem_*`; the saved settings.
-- `ui`: the window (frames, sliders, check buttons, dropdown), the slash command, the minimap or addon-compartment entry if any; it calls `core` only.
+- `WowVolume.toc`: the manifest (`## Interface`, `## Title`, `## SavedVariables: WowVolumeDB`, then the Lua files in load order).
+- `core.lua` (`core`): the logic with no frame, over the game's CVars (`Sound_MasterVolume`, `Sound_EnableAllSound`, `Sound_OutputDriverIndex`) through `C_CVar.GetCVar` / `C_CVar.SetCVar` and `Sound_GameSystem_*`.
+- `ui.lua` (`ui`): the strings (`ns.L`), the full window and the mini bar, the addon-compartment entry, `/volume`, the saved mode and positions (`WowVolumeDB`), the events (`ADDON_LOADED`, `CVAR_UPDATE`); it calls `core` only.
+- The one global frame name, `WowVolumeFrame`, is there because `UISpecialFrames` (Escape closes) takes names: the only exception to the no-new-global rule below.
 
 Dev tooling only, never copied into the game: `package.json`, `package-lock.json`, `check-syntax.mjs`, `node_modules/`.
 

@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>wow-volume — fenêtre du volume (maquette)</title>
+<meta name="selo:mockup" content="validated">
+<style>
+/* No selo skin for a WoW addon: the platform is the skin. Colours and shapes copied from
+   Blizzard's Retail UI (BasicFrameTemplate, MinimalSlider, UICheckButton, WowStyle1Dropdown). */
+:root {
+  --wow-gold: #ffd100;          /* NORMAL_FONT_COLOR */
+  --wow-white: #ffffff;         /* HIGHLIGHT_FONT_COLOR */
+  --wow-grey: #808080;          /* DISABLED_FONT_COLOR */
+  --wow-bg: rgba(10, 10, 12, .92);
+  --wow-border: #6b6b6b;
+  --wow-border-dark: #2a2a2a;
+  --wow-title-bg: linear-gradient(#3a3a3a, #1c1c1c);
+  --wow-red: #8b1a10;
+  --wow-font: "Friz Quadrata TT", "Friz Quadrata", Georgia, "Times New Roman", serif;
+  --wow-font-ui: "Arial Narrow", Arial, sans-serif;
+}
+* { box-sizing: border-box; }
+body { margin: 0; padding: 24px; background: #15151a; color: #ddd; font: 14px/1.4 system-ui, sans-serif; }
+h1 { font-size: 18px; margin: 0 0 4px; }
+.intro { margin: 0 0 24px; color: #aaa; max-width: 760px; }
+section.plate { margin: 0 0 32px; }
+section.plate > h2 { font-size: 14px; font-weight: 600; margin: 0 0 4px; color: #eee; }
+section.plate > p { margin: 0 0 10px; color: #999; font-size: 13px; max-width: 760px; }
+.scene { /* stand-in for the game world behind the window */
+  position: relative; padding: 40px; min-height: 300px; border-radius: 4px;
+  background: radial-gradient(ellipse at 30% 20%, #4d6b3a 0%, #2c3d24 40%, #1a2216 100%);
+  display: flex; align-items: flex-start; gap: 40px;
+}
+
+/* --- Window (BasicFrameTemplateWithInset look) --- */
+.wv-frame {
+  width: 280px; position: relative; font-family: var(--wow-font);
+  background: var(--wow-bg); border: 2px solid var(--wow-border);
+  box-shadow: 0 0 0 1px var(--wow-border-dark), 0 4px 14px rgba(0,0,0,.7);
+  border-radius: 3px;
+}
+.wv-title {
+  height: 24px; background: var(--wow-title-bg); border-bottom: 1px solid #000;
+  display: flex; align-items: center; justify-content: center; position: relative;
+  color: var(--wow-gold); font-size: 13px; text-shadow: 1px 1px 0 #000; cursor: move;
+}
+.wv-close {
+  position: absolute; right: 3px; top: 3px; width: 18px; height: 18px; border-radius: 3px;
+  background: linear-gradient(#b02a1c, var(--wow-red)); border: 1px solid #3a0a05;
+  color: #f3d9a0; font: bold 12px/16px var(--wow-font-ui); text-align: center;
+}
+.wv-mini-btn {
+  position: absolute; right: 24px; top: 3px; width: 18px; height: 18px; border-radius: 3px;
+  background: linear-gradient(#4a4a4a, #222); border: 1px solid #000;
+  color: var(--wow-gold); font: bold 13px/15px var(--wow-font-ui); text-align: center;
+}
+/* Mini mode: one slim bar, no title, meant to stay on screen */
+.wv-mini {
+  display: flex; align-items: center; gap: 6px; width: 170px; height: 26px; padding: 0 6px;
+  background: rgba(10,10,12,.75); border: 1px solid #555; border-radius: 3px; font-family: var(--wow-font);
+}
+.wv-mini .spk { width: 18px; height: 18px; flex: none; color: var(--wow-gold); font: 14px/18px var(--wow-font-ui); text-align: center; }
+.wv-mini .wv-track { height: 5px; }
+.wv-mini .wv-thumb { width: 10px; height: 12px; margin: -6px 0 0 -5px; }
+.wv-mini .val { color: var(--wow-white); font-size: 11px; width: 30px; text-align: right; flex: none; }
+.wv-mini .grow { color: var(--wow-gold); font: bold 12px var(--wow-font-ui); flex: none; }
+.wv-mini.muted .spk { color: #ff3b30; }
+.wv-mini.muted .wv-fill { background: #555; }
+.wv-mini.muted .wv-thumb { background: linear-gradient(#999, #666); border-color: #333; }
+.corner { position: absolute; right: 16px; bottom: 16px; }
+.wv-inset { margin: 8px; padding: 12px 12px 14px; border: 1px solid #333; background: rgba(0,0,0,.45); border-radius: 2px; }
+.wv-row + .wv-row { margin-top: 16px; }
+.wv-label { color: var(--wow-gold); font-size: 12px; text-shadow: 1px 1px 0 #000; display: flex; justify-content: space-between; }
+.wv-label .val { color: var(--wow-white); }
+.disabled .wv-label, .disabled .wv-label .val { color: var(--wow-grey); }
+
+/* MinimalSlider */
+.wv-slider { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
+.wv-step { width: 14px; height: 14px; color: var(--wow-gold); font: bold 14px/14px var(--wow-font-ui); text-align: center; }
+.wv-track { flex: 1; height: 6px; position: relative; border-radius: 3px; background: #0c0c0c; border: 1px solid #555; }
+.wv-fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 3px; background: linear-gradient(#e8b100, #a87400); }
+.wv-thumb {
+  position: absolute; top: 50%; width: 12px; height: 16px; margin: -8px 0 0 -6px; border-radius: 2px;
+  background: linear-gradient(#f7e08a, #c8961e); border: 1px solid #4a3200;
+}
+.disabled .wv-step { color: var(--wow-grey); }
+.disabled .wv-fill { background: #555; }
+.disabled .wv-thumb { background: linear-gradient(#999, #666); border-color: #333; }
+
+/* UICheckButton */
+.wv-check { display: flex; align-items: center; gap: 6px; color: var(--wow-white); font-size: 12px; text-shadow: 1px 1px 0 #000; }
+.wv-box { width: 20px; height: 20px; border: 1px solid #777; border-radius: 3px; background: linear-gradient(#262626, #0d0d0d); position: relative; }
+.wv-box.on::after { content: "\2714"; position: absolute; left: 2px; top: -3px; color: var(--wow-gold); font: bold 18px var(--wow-font-ui); text-shadow: 0 0 2px #000; }
+
+/* WowStyle1Dropdown */
+.wv-dd { position: relative; margin-top: 6px; }
+.wv-dd-btn {
+  height: 26px; padding: 0 26px 0 10px; display: flex; align-items: center; border-radius: 4px;
+  background: linear-gradient(#3b3b3b, #1b1b1b); border: 1px solid #6a6a6a;
+  color: var(--wow-white); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; position: relative;
+}
+.wv-dd-btn::after { content: "\25BC"; position: absolute; right: 8px; top: 6px; font-size: 10px; color: var(--wow-gold); }
+.wv-dd-menu {
+  position: absolute; left: 0; right: -20px; top: 28px; z-index: 2; padding: 6px 4px;
+  background: rgba(8,8,10,.97); border: 1px solid #777; border-radius: 4px; box-shadow: 0 4px 10px rgba(0,0,0,.8);
+}
+.wv-dd-item { display: flex; align-items: center; gap: 6px; padding: 3px 6px; color: var(--wow-white); font-size: 12px; border-radius: 2px; white-space: nowrap; }
+.wv-dd-item .radio { width: 10px; height: 10px; border-radius: 50%; border: 1px solid #888; flex: none; }
+.wv-dd-item.sel .radio { background: var(--wow-gold); border-color: #6b5300; }
+.wv-dd-item.hover { background: rgba(255, 209, 0, .18); }
+.wv-note { margin-top: 6px; color: #9a9a9a; font: italic 11px var(--wow-font); }
+
+/* Game tooltip */
+.wv-tip {
+  position: absolute; max-width: 230px; padding: 7px 9px; background: rgba(5,5,20,.93); border: 1px solid #8a8a8a; border-radius: 4px;
+  font: 12px/1.35 var(--wow-font); color: var(--wow-white);
+}
+.wv-tip b { color: var(--wow-white); font-weight: normal; display: block; font-size: 13px; }
+.wv-tip .muted { color: #aaa; }
+.wv-tip .hint { color: #00ff00; }
+
+/* Addon compartment (minimap) */
+.wv-compartment { width: 210px; padding: 6px 4px; background: rgba(8,8,10,.95); border: 1px solid #777; border-radius: 4px; font: 12px var(--wow-font); }
+.wv-compartment div { padding: 3px 6px; color: var(--wow-white); display: flex; gap: 6px; align-items: center; }
+.wv-compartment .ico { width: 14px; height: 14px; border-radius: 2px; background: #555; flex: none; }
+.wv-compartment .me { background: rgba(255, 209, 0, .18); }
+.wv-compartment .me .ico { background: linear-gradient(#f7e08a, #c8961e); }
+.wv-chat { font: 13px var(--wow-font-ui); color: #ff7fff; text-shadow: 1px 1px 0 #000; align-self: flex-end; }
+</style>
+</head>
+<body>
+<h1>wow-volume — première version de la fenêtre</h1>
+<p class="intro">Maquette statique de la fenêtre de l'addon, dans le style de l'interface Retail de Blizzard (cadre sombre, titre doré, bouton de fermeture rouge). Le fond vert simule le monde du jeu derrière la fenêtre. Pas de largeur mobile : la fenêtre a une taille fixe (280 px, échelle de l'UI à 1).</p>
+
+<section class="plate">
+  <h2>1. Fenêtre ouverte, son actif</h2>
+  <p>Volume principal à 65 %, son non coupé, sortie sur le périphérique par défaut du système. Fenêtre déplaçable par son titre. Le « – » passe en mode mini.</p>
+  <div class="scene">
+    <div class="wv-frame">
+      <div class="wv-title">Volume<span class="wv-mini-btn" title="Mode mini">–</span><span class="wv-close">×</span></div>
+      <div class="wv-inset">
+        <div class="wv-row">
+          <div class="wv-label"><span>Volume principal</span><span class="val">65 %</span></div>
+          <div class="wv-slider"><span class="wv-step">‹</span><div class="wv-track"><div class="wv-fill" style="width:65%"></div><div class="wv-thumb" style="left:65%"></div></div><span class="wv-step">›</span></div>
+        </div>
+        <div class="wv-row">
+          <label class="wv-check"><span class="wv-box"></span>Couper le son</label>
+        </div>
+        <div class="wv-row">
+          <div class="wv-label"><span>Périphérique de sortie</span></div>
+          <div class="wv-dd"><div class="wv-dd-btn">Système par défaut</div></div>
+        </div>      </div>
+    </div>
+  </div>
+</section>
+
+<section class="plate">
+  <h2>1b. Mode mini, toujours affiché dans un coin</h2>
+  <p>Le bouton « – » du titre réduit la fenêtre en une barre fine sans titre : haut-parleur (clic : couper / rétablir le son), curseur du volume, valeur, « ⤢ » pour revenir à la fenêtre complète. La barre reste affichée en permanence, se déplace par glisser (position gardée d'une session à l'autre) et réapparaît au retour en jeu. À gauche son actif, à droite son coupé.</p>
+  <div class="scene" style="min-height:220px">
+    <div class="corner" style="right:220px">
+      <div class="wv-mini"><span class="spk">🔊</span><div class="wv-track" style="flex:1"><div class="wv-fill" style="width:65%"></div><div class="wv-thumb" style="left:65%"></div></div><span class="val">65 %</span><span class="grow">⤢</span></div>
+    </div>
+    <div class="corner">
+      <div class="wv-mini muted"><span class="spk">🔇</span><div class="wv-track" style="flex:1"><div class="wv-fill" style="width:65%"></div><div class="wv-thumb" style="left:65%"></div></div><span class="val">65 %</span><span class="grow">⤢</span></div>
+    </div>
+  </div>
+</section>
+
+<section class="plate">
+  <h2>2. Son coupé</h2>
+  <p>Case « Couper le son » cochée : le curseur garde sa valeur (65 %) mais passe en gris ; il reste utilisable et ne rétablit pas le son tout seul. Même état que Ctrl+M du jeu.</p>
+  <div class="scene">
+    <div class="wv-frame">
+      <div class="wv-title">Volume<span class="wv-mini-btn" title="Mode mini">–</span><span class="wv-close">×</span></div>
+      <div class="wv-inset">
+        <div class="wv-row disabled">
+          <div class="wv-label"><span>Volume principal</span><span class="val">65 %</span></div>
+          <div class="wv-slider"><span class="wv-step">‹</span><div class="wv-track"><div class="wv-fill" style="width:65%"></div><div class="wv-thumb" style="left:65%"></div></div><span class="wv-step">›</span></div>
+        </div>
+        <div class="wv-row">
+          <label class="wv-check"><span class="wv-box on"></span>Couper le son</label>
+        </div>
+        <div class="wv-row">
+          <div class="wv-label"><span>Périphérique de sortie</span></div>
+          <div class="wv-dd"><div class="wv-dd-btn">Système par défaut</div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="plate">
+  <h2>3. Liste des périphériques ouverte</h2>
+  <p>La liste vient du jeu (les mêmes entrées que Options › Audio). L'entrée cochée est la sortie actuelle ; un nom trop long est coupé avec « … » dans le bouton, entier dans la liste. Choisir une sortie redémarre le son du jeu (coupure d'une seconde environ).</p>
+  <div class="scene" style="min-height:340px">
+    <div class="wv-frame">
+      <div class="wv-title">Volume<span class="wv-mini-btn" title="Mode mini">–</span><span class="wv-close">×</span></div>
+      <div class="wv-inset">
+        <div class="wv-row">
+          <div class="wv-label"><span>Volume principal</span><span class="val">65 %</span></div>
+          <div class="wv-slider"><span class="wv-step">‹</span><div class="wv-track"><div class="wv-fill" style="width:65%"></div><div class="wv-thumb" style="left:65%"></div></div><span class="wv-step">›</span></div>
+        </div>
+        <div class="wv-row">
+          <label class="wv-check"><span class="wv-box"></span>Couper le son</label>
+        </div>
+        <div class="wv-row">
+          <div class="wv-label"><span>Périphérique de sortie</span></div>
+          <div class="wv-dd">
+            <div class="wv-dd-btn">Système par défaut</div>
+            <div class="wv-dd-menu">
+              <div class="wv-dd-item sel"><span class="radio"></span>Système par défaut</div>
+              <div class="wv-dd-item hover"><span class="radio"></span>Casque (SteelSeries Arctis Nova 7)</div>
+              <div class="wv-dd-item"><span class="radio"></span>Haut-parleurs (Realtek(R) Audio)</div>
+              <div class="wv-dd-item"><span class="radio"></span>LG ULTRAGEAR (NVIDIA High Definition Audio)</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="plate">
+  <h2>4. Ouvrir la fenêtre</h2>
+  <p>Deux accès : l'entrée de l'addon dans le menu des addons de la minicarte (avec son infobulle), et la commande <code>/volume</code> (alias <code>/wv</code>) dans le chat, avec son option <code>mini</code>. Clic ou commande : ouvre la fenêtre si elle est fermée, la ferme sinon. Échap la ferme aussi.</p>
+  <div class="scene" style="min-height:200px">
+    <div style="position:relative">
+      <div class="wv-compartment">
+        <div><span class="ico"></span>Details!</div>
+        <div class="me"><span class="ico"></span>Volume</div>
+        <div><span class="ico"></span>WeakAuras</div>
+      </div>
+      <div class="wv-tip" style="left:220px; top:20px; width:230px">
+        <b>Volume</b>
+        <span class="muted">Volume principal : 65 %</span><br>
+        <span class="hint">Clic : ouvrir / fermer la fenêtre</span>
+      </div>
+    </div>
+    <div class="wv-chat">/volume — ouvrir / fermer la fenêtre<br>/volume mini — mode mini / fenêtre complète</div>
+  </div>
+</section>
+</body>
+</html>

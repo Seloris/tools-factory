@@ -1,0 +1,8 @@
+## Interface: 120001, 120005
+## Title: Volume
+## Notes: Petite fenêtre pour régler le volume du jeu, couper le son et choisir la sortie audio.
+## Version: 1.0.0
+## SavedVariables: WowVolumeDB
+
+core.lua
+ui.lua
