@@ -1,0 +1,9 @@
+selo: 3.13.0
+name: tools-factory
+base_branch: main
+language:
+  chat: fr
+  repo: en
+components:
+  - name: wow-volume
+    path: tools/wow-volume
