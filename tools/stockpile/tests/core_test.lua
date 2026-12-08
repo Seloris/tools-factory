@@ -107,7 +107,7 @@ eq(row({ held = 0, price = 141000, buyUnder = 110000, sellOver = 135000, target 
 -- Goods already on the auction house are not asked again.
 r = row({ held = 100, posted = 30, bags = 70, price = 141000, paid = 104000, buyUnder = 110000, sellOver = 135000 })
 eq(r.n, 70, "sell leaves posted goods out")
-eq(r.post, 70, "post what is left in the bags")
+eq(r.post, 20, "post one batch, the rest stays in the bags")
 near(r.gain, 70 * 29950, "gain on what is not posted")
 r = row({ held = 30, posted = 30, price = 141000, buyUnder = 110000, sellOver = 135000 })
 eq(r.signal, "wait", "everything posted: no sell deal")
@@ -510,18 +510,81 @@ many[1].bought = 13
 local thirteen = C.mailPlan(many, { [5] = ones }, 12)
 eq(#thirteen.list .. ":" .. thirteen.mails, "12:2", "mail: 13 attachments, two mails")
 
--- Sell quantity: typed, capped by the bags, kept while the suggestion stands.
-eq(C.sellQty("3", 5), 3, "quantity typed")
-eq(C.sellQty("9", 5), 5, "capped by the bags")
-eq(C.sellQty("5", 5), 5, "all the bags")
-eq(C.sellQty("0", 5), nil, "zero does not read")
-eq(C.sellQty("-2", 5), nil, "negative does not read")
-eq(C.sellQty("2.5", 5), nil, "not whole")
-eq(C.sellQty("", 5), nil, "empty")
-eq(C.sellQty("abc", 5), nil, "garbage")
-eq(C.sellQty(nil, 5), nil, "nil")
-eq(C.keptQty(nil, 7), 7, "nothing chosen: the suggestion")
-eq(C.keptQty({ n = 3, post = 7 }, 7), 3, "chosen: kept")
+-- Batch size typed on a sell card: a whole number from 1.
+eq(C.batchQty("200"), 200, "batch typed")
+eq(C.batchQty("1"), 1, "batch of one")
+eq(C.batchQty("0"), nil, "zero does not read")
+eq(C.batchQty("-2"), nil, "negative does not read")
+eq(C.batchQty("2.5"), nil, "not whole")
+eq(C.batchQty(""), nil, "empty")
+eq(C.batchQty("abc"), nil, "garbage")
+eq(C.batchQty(nil), nil, "nil")
+
+-- Batch size: saved, else about a day of sales, at least 20, at most held.
+eq(C.batchSize(nil, 213.6, 1000), 214, "a day of sales, rounded")
+eq(C.batchSize(nil, 4.2, 1000), 20, "at least 20")
+eq(C.batchSize(nil, nil, 1000), 20, "no sales data: 20")
+eq(C.batchSize(nil, 213.6, 150), 150, "at most held")
+eq(C.batchSize(nil, 4.2, 12), 12, "held under 20")
+eq(C.batchSize(nil, 50, 0), 0, "nothing held")
+eq(C.batchSize(300, 213.6, 150), 300, "saved batch wins")
+
+-- Sell batches: one batch listed at a time, topped up from the bags.
+local function sell(t)
+  t.held, t.price, t.buyUnder, t.sellOver = t.held or 1000, 141000, 110000, 135000
+  return row(t)
+end
+r = sell({ bags = 1000, sold = 200, listed = 0 })
+eq(r.batch, 200, "batch on the row")
+eq(r.post, 200, "nothing listed: a whole batch")
+eq(r.n, 1000, "the sell signal still counts everything not posted")
+eq(sell({ bags = 1000, sold = 200, listed = 150 }).post, 50, "fewer than a batch listed: top it up")
+eq(sell({ bags = 1000, sold = 200, listed = 200 }).post, 0, "a batch listed: nothing due")
+eq(sell({ bags = 1000, sold = 200, listed = 260 }).post, 0, "more than a batch listed: nothing due")
+eq(sell({ bags = 30, sold = 200, listed = 0 }).post, 30, "bags under the batch: what the bags hold")
+eq(sell({ bags = 0, sold = 200, listed = 0 }).post, 0, "empty bags: nothing due")
+eq(sell({ bags = 1000, sold = 200 }).post, 200, "listed unknown: a whole batch")
+eq(sell({ bags = 1000, sold = 200 }).listed, nil, "listed unknown stays unknown")
+eq(sell({ bags = 1000, sold = 200, batch = 500, listed = 100 }).post, 400, "saved batch")
+
+-- Own auctions still listed, by item; sold ones left out.
+local own = C.owned({ { itemKey = { itemID = 7 }, quantity = 150, status = 0 },
+  { itemKey = { itemID = 7 }, quantity = 50, status = 0 }, { itemKey = { itemID = 7 }, quantity = 40, status = 1 },
+  { itemKey = { itemID = 9 }, status = 0 }, { quantity = 3, status = 0 } })
+eq(own[7], 200, "listed summed, sold left out")
+eq(own[9], 1, "an auction without quantity counts one")
+eq(next(C.owned({})), nil, "no auction")
+
+-- Listed now: the last read plus the posts not yet old enough to trust a read with.
+local read = { [7] = 100 }
+local pending = { { id = 7, n = 200, at = 10 }, { id = 9, n = 20, at = 13 } }
+local now = C.listedNow(read, pending, 12)
+eq(now[7], 300, "a fresh post adds to the read, whatever other reads came")
+eq(now[9], 20, "a post of an item not read yet")
+eq(read[7], 100, "the read is not changed")
+now = C.listedNow(read, pending, 10 + C.PENDING_FOR)
+eq(now[7], 100, "an old post: the read is trusted")
+eq(#pending, 1, "the old post leaves pending")
+eq(now[9], 20, "a younger post stays")
+eq(next(C.listedNow({}, {}, 0)), nil, "nothing read, nothing posted")
+
+-- Next action: the first sell deal with a batch due, else the first still listed, else none.
+local due = sell({ bags = 500, sold = 200, listed = 0 })
+local full = sell({ bags = 500, sold = 200, listed = 200 })
+local bank = sell({ bags = 0, sold = 200, listed = 0 })
+eq(C.nextBatch({ full, bank, due }).post, due, "skips the listed and the empty bags")
+eq(C.nextBatch({ due, full }).post, due, "first due in order")
+eq(C.nextBatch({ bank, full }).wait, full, "nothing due: the batch still listed")
+eq(C.nextBatch({ bank }), nil, "nothing in the bags")
+eq(C.nextBatch({}), nil, "no sell deal")
+
+-- When to come back: the listed at the day's pace, 1 to 24 hours.
+eq(C.comeBack(200, 200), 24, "a day of sales listed")
+eq(C.comeBack(50, 200), 6, "a quarter of a day")
+eq(C.comeBack(1, 1000), 1, "at least an hour")
+eq(C.comeBack(900, 200), 24, "at most a day")
+eq(C.comeBack(200, nil), nil, "no pace")
+eq(C.comeBack(200, 0), nil, "zero pace")
 
 -- Rescan: the last scan's ids in order; each search refreshes its item or drops it.
 local last = { [30] = { 500, 2 }, [10] = { 100, 1 }, [20] = { 200, 4 } }

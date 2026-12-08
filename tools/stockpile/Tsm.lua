@@ -12,11 +12,16 @@ local function price(source, itemString)
   return ok and value or nil
 end
 
+-- Region sold per day; TSM rounds a custom price to a whole number: read it in thousandths.
+local function soldPerDay(s)
+  local sold = price("DBRegionSoldPerDay * 1000", s)
+  return sold and sold / 1000
+end
+
 -- Average sale price (region sale average, else market value) and sold per day, for a flip; nil when unknown.
 function Tsm.saleStats(itemID)
   local s = "i:" .. itemID
-  local sold = price("DBRegionSoldPerDay * 1000", s)   -- TSM rounds a custom price to a whole number: read it in thousandths
-  return price("DBRegionSaleAvg", s) or price("DBMarket", s), sold and sold / 1000
+  return price("DBRegionSaleAvg", s) or price("DBMarket", s), soldPerDay(s)
 end
 
 -- The figures TSM's own item tooltip shows, in its order, as { ns.L key, value, decimal }; a source missing on this client
@@ -42,6 +47,7 @@ function Tsm.read(itemID)
   local okB, bank = pcall(TSM_API.GetBankQuantity, s)
   local lowest, market = price("DBMinBuyout", s), price("DBMarket", s)
   return {
+    sold = soldPerDay(s),
     posted = ok and (auctions + altAuctions) or 0,
     held = (ok and (player + alts + auctions + altAuctions) or 0) + (okW and warbank or 0),
     bank = okB and bank or 0,

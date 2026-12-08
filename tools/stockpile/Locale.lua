@@ -37,6 +37,13 @@ ns.L = {
   priceSell = "%s  |cffa8a8a8· sell over %s|r  %s",
   stockCost = "|cffa8a8a8stock %d / %d · costs|r %s",
   inBags = "%d in your bags",
+  listedBatch = "Listed %s / %d · Left in bags %d",
+  nextPost = "Post next batch: %d x %s at %s",
+  nextWait = "%d %s still listed: wait. Come back in about %d h.",
+  nextWaitLater = "%d %s still listed: wait. Come back later.",
+  nextNone = "Nothing to post now: no sell deal with goods in your bags.",
+  nextReading = "Reading your auctions…",
+  batchListed = "Listed",
   inBank = " · %d in the bank",
   paidEach = " · paid %s each",
   gainAt = "%s at %s",
@@ -59,7 +66,7 @@ ns.L = {
   inTheBank = "In the bank",
   elsewhere = "Not in your bags",
 
-  hintDeals = "Buy searches the item on the auction house. Post sells what is in your bags, at price now, as many as typed beside it.\n"
+  hintDeals = "Buy searches the item on the auction house. Post lists one batch from your bags at price now, its size typed beside it.\n"
     .. "Point at a card for the detail.",
   hintGoods = "Click a line to set its buy price, sell price and target. Shift-click an item link or drag an item in to "
     .. "track it.\nRight-click a line to stop tracking it. Point at a line for the detail.",

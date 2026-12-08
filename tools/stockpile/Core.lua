@@ -93,12 +93,18 @@ end
 
 -- Rows ------------------------------------------------------------------------
 
+-- A batch: the one saved for the item, else about one day of sales, at least 20, at most what is held.
+function Core.batchSize(saved, sold, held)
+  return saved or min(max(20, floor((sold or 0) + 0.5)), held)
+end
+
 -- e: held (all characters, auctions included), posted (on the auction house), bags (this character), bank, price now,
--- paid each, buyUnder, sellOver, target.
+-- paid each, buyUnder, sellOver, target, sold (per day), batch (saved), listed (this character's own auctions of the
+-- item, nil while unknown).
 -- signal: "none" (no price), "set" (no bands), "buy", "sell" or "wait".
 function Core.row(e)
   local r = { held = e.held, bags = e.bags, bank = e.bank, price = e.price, paid = e.paid,
-    buyUnder = e.buyUnder, sellOver = e.sellOver, target = e.target }
+    buyUnder = e.buyUnder, sellOver = e.sellOver, target = e.target, sold = e.sold, listed = e.listed }
   local held, price, buy, sell = e.held, e.price, e.buyUnder, e.sellOver
   if price then
     r.worth = held * price * CUT
@@ -111,7 +117,9 @@ function Core.row(e)
   r.gauge = Core.gaugePos(price, buy, sell)
   local unposted = held - (e.posted or 0)   -- goods already on the auction house are not asked again
   if price >= sell and unposted > 0 then
-    r.signal, r.n, r.post = "sell", unposted, min(unposted, e.bags)
+    -- one batch listed at a time: post what tops the listed up to a batch, from the bags
+    r.signal, r.n, r.batch = "sell", unposted, Core.batchSize(e.batch, e.sold, held)
+    r.post = max(0, min(r.batch - (e.listed or 0), e.bags))
     r.band = (price - sell) / sell
     r.worthN = unposted * price * CUT
     if r.paid then r.gain = r.worthN - unposted * r.paid end
@@ -128,14 +136,56 @@ function Core.row(e)
   return r
 end
 
--- The quantity typed on a sell card: a whole number from 1, capped by the bags (most); nil when it does not read.
-function Core.sellQty(text, most)
+-- The batch typed on a sell card: a whole number from 1; nil when it does not read.
+function Core.batchQty(text)
   local n = tonumber(text or "")
-  if n and n >= 1 and floor(n) == n then return min(n, most) end
+  if n and n >= 1 and floor(n) == n then return n end
 end
 
--- The quantity to post: the one chosen, else the suggestion.
-function Core.keptQty(kept, post) return kept and kept.n or post end
+-- This character's own auctions (GetOwnedAuctionInfo results), still listed, summed by item: { [itemID] = quantity }.
+function Core.owned(infos)
+  local t = {}
+  for _, a in ipairs(infos) do
+    if a.status ~= 1 and a.itemKey then   -- 1: sold, its gold waiting in the mail
+      local id = a.itemKey.itemID
+      t[id] = (t[id] or 0) + (a.quantity or 1)
+    end
+  end
+  return t
+end
+
+-- What is listed now: the last read of the own auctions (by item) plus the posts made since that the server may not show
+-- yet (pending: { id, n, at }), counted twice at worst (safe: a batch is offered late, never twice); a post 5 s old or
+-- more is dropped from pending, the reads since trusted with or without it
+-- (posted, or failed). The read is not changed.
+local PENDING_FOR = 5
+Core.PENDING_FOR = PENDING_FOR
+function Core.listedNow(read, pending, now)
+  local t = {}
+  for id, n in pairs(read) do t[id] = n end
+  for i = #pending, 1, -1 do
+    local p = pending[i]
+    if now - p.at >= PENDING_FOR then table.remove(pending, i) else t[p.id] = (t[p.id] or 0) + p.n end
+  end
+  return t
+end
+
+-- The next action among the sell deals, in their order: { post = row } for the first with a batch due, else
+-- { wait = row } for the first with a batch still listed, else nil (nothing left in the bags).
+function Core.nextBatch(sells)
+  local wait
+  for _, r in ipairs(sells) do
+    if r.post > 0 then return { post = r } end
+    if not wait and r.bags > 0 then wait = r end
+  end
+  return wait and { wait = wait }
+end
+
+-- When to come back: the hours the listed take to sell at the day's pace, 1 to 24 (posts last 24 h); nil without pace.
+function Core.comeBack(listed, sold)
+  if not sold or sold <= 0 then return nil end
+  return max(1, min(24, math.ceil(listed * 24 / sold)))
+end
 
 local RANK = { sell = 1, buy = 2, wait = 3, set = 4, none = 5 }
 

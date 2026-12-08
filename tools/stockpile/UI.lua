@@ -444,6 +444,7 @@ for i, kind in ipairs({ "buy", "sell" }) do
     d.go:SetScript("OnClick", function() ns.act(d.r) end)
     if kind == "sell" then   -- how many to post, beside Post
       d.qty:SetPoint("TOPRIGHT", -164, -7)
+      d.info:SetWidth(COL_W - 136)   -- clear of the gain under Post
       d.box = CreateFrame("EditBox", nil, d, "InputBoxTemplate")
       d.box:SetSize(36, 18)
       d.box:SetPoint("RIGHT", d.go, "LEFT", -10, 0)
@@ -452,7 +453,7 @@ for i, kind in ipairs({ "buy", "sell" }) do
       d.box:SetMaxLetters(5)
       d.box:SetJustifyH("RIGHT")
       d.box:SetFontObject(GameFontHighlightSmall)
-      d.box:SetScript("OnTextChanged", function(self, user) if user then ns.typeQty(d.r, self:GetText()) end end)
+      d.box:SetScript("OnTextChanged", function(self, user) if user then ns.typeBatch(d.r, self:GetText()) end end)
       d.box:SetScript("OnEnterPressed", d.box.ClearFocus)
       d.box:SetScript("OnEscapePressed", d.box.ClearFocus)
       d.box:SetScript("OnEditFocusLost", function() ns.render() end)
@@ -465,6 +466,20 @@ for i, kind in ipairs({ "buy", "sell" }) do
   col.heads = newHeads(col, 20)
   columns[kind] = col
 end
+
+-- Deals, at the faction auction house: the next batch to post, or why nothing is due; the columns move down under it.
+local NEXT_H = 34
+local nextBar = CreateFrame("Frame", nil, f)
+nextBar:SetSize(W - 32, NEXT_H - 6)
+nextBar:SetPoint("TOPLEFT", content, "TOPLEFT")
+fill(nextBar, "BACKGROUND", C_SELL[1], C_SELL[2], C_SELL[3], 0.08):SetAllPoints()
+nextBar.go = CreateFrame("Button", nil, nextBar, "UIPanelButtonTemplate")
+nextBar.go:SetSize(480, 24)
+nextBar.go:SetPoint("LEFT", 2, 0)
+nextBar.go:SetScript("OnClick", function() ns.postNext() end)
+nextBar.note = text(nextBar, "GameFontNormal")
+nextBar.note:SetPoint("LEFT", 10, 0)
+nextBar:Hide()
 
 local strip = CreateFrame("Frame", nil, f)
 strip:SetSize(W - 32, 22)
@@ -640,19 +655,23 @@ listButton:SetScript("OnClick", function() ns.shop.toggle() end)
 
 -- Data -----------------------------------------------------------------------
 
--- The quantity typed on a sell card, by item id: { n, post (the suggestion it was typed against) }.
-local chosen = {}
 local isCommodity   -- set with the actions: true when the item posts as a quantity, nil while unknown
+
+-- This character's auctions still listed, by item id: state.read, the last read at the open auction house (nil while
+-- unknown); state.pending, the posts since (Core.listedNow); state.owned, both, set by compute.
+state.pending = {}
+local function queryOwned() if state.house then C_AuctionHouse.QueryOwnedAuctions({}) end end
 
 local function compute()
   local tsm = Tsm.available()
   local list = {}
+  state.owned = state.read and Core.listedNow(state.read, state.pending, GetTime())
   for _, e in ipairs(db.items) do
     local d = tsm and Tsm.read(e.id) or { held = 0, bags = 0, bank = 0 }
     local r = Core.row({ held = d.held, posted = d.posted, bags = d.bags, bank = d.bank, price = d.price, paid = d.paid,
-      buyUnder = e.buyUnder, sellOver = e.sellOver, target = e.target })
+      buyUnder = e.buyUnder, sellOver = e.sellOver, target = e.target, sold = d.sold, batch = e.batch,
+      listed = state.owned and (state.owned[e.id] or 0) })
     r.entry, r.market, r.region, r.lowest = e, d.market, d.region, d.lowest
-    if chosen[e.id] and chosen[e.id].post ~= r.post then chosen[e.id] = nil end   -- the suggestion changed
     list[#list + 1] = r
   end
   state.list, state.sum, state.tsm = Core.sortGoods(list), Core.summary(list), tsm
@@ -712,15 +731,43 @@ local function fillDeal(d, r)
   else
     d.qty:SetText(format(L.sigSell, r.n))
     d.price:SetText(format(L.priceSell, money(r.price), money(r.sellOver), band))
-    d.info:SetText(DIM .. format(L.inBags, r.bags) .. (r.bank > 0 and format(L.inBank, r.bank) or "")
-      .. (r.paid and format(L.paidEach, money(r.paid)) or "") .. "|r")
+    d.info:SetText(DIM .. format(L.listedBatch, r.listed and format("%d", r.listed) or "—", r.batch, r.bags)
+      .. (r.bank > 0 and format(L.inBank, r.bank) or "") .. (r.paid and format(L.paidEach, money(r.paid)) or "") .. "|r")
     d.meter:Hide()
-    local n = Core.keptQty(chosen[r.entry.id], r.post)
-    d.box:SetShown(r.post > 0 and isCommodity(r.entry.id) == true)   -- a non-commodity posts one per click
-    if not d.box:HasFocus() then d.box:SetText(format("%d", n)) end
-    d.go:SetText((r.post > 0 and format(L.post, n)) or (r.bank > 0 and L.inTheBank) or L.elsewhere)
+    d.box:SetShown(r.bags > 0 and isCommodity(r.entry.id) == true)   -- the batch size; a non-commodity posts one per click
+    if not d.box:HasFocus() then d.box:SetText(format("%d", r.batch)) end
+    local full = r.bags > 0 and r.post == 0   -- a batch already listed
+    -- at the auction house, Post waits for its own auctions to be read, so a batch is never posted twice
+    d.go:SetEnabled(not full and not (state.house and not state.owned))
+    d.go:SetText((r.post > 0 and format(L.post, r.post)) or (full and L.batchListed) or (r.bank > 0 and L.inTheBank)
+      or L.elsewhere)
     local gain = r.gain and money(r.gain, true)
-    d.gain:SetText(gain and signed(r.gain, r.post < r.n and format(L.gainOn, gain, r.n) or gain) or "")
+    d.gain:SetText(gain and signed(r.gain, r.bags < r.n and format(L.gainOn, gain, r.n) or gain) or "")
+  end
+end
+
+-- What a post asks each: price now rounded down to whole silver.
+local function unitPrice(price) return max(100, floor(price / 100) * 100) end
+
+-- The next action, over the sell deals in their order; state.next is the deal the big button posts.
+local function fillNext(sells)
+  local a = state.owned and Core.nextBatch(sells)
+  state.next = a and a.post
+  nextBar.go:SetShown(state.next ~= nil)
+  nextBar.note:SetShown(state.next == nil)
+  local r = state.next
+  if r then
+    local name = C_Item.GetItemInfo(r.entry.id) or ("item:" .. r.entry.id)
+    local n = isCommodity(r.entry.id) == false and 1 or r.post   -- a non-commodity posts one per click
+    nextBar.go:SetText(format(L.nextPost, n, name, money(unitPrice(r.price))))
+  elseif not state.owned then
+    nextBar.note:SetText(L.nextReading)
+  elseif a then
+    local w, name = a.wait, C_Item.GetItemInfo(a.wait.entry.id) or ("item:" .. a.wait.entry.id)
+    local h = Core.comeBack(w.listed, w.sold)
+    nextBar.note:SetText(h and format(L.nextWait, w.listed, name, h) or format(L.nextWaitLater, w.listed, name))
+  else
+    nextBar.note:SetText(L.nextNone)
   end
 end
 
@@ -1012,7 +1059,13 @@ function ns.render()
   local showDeals = onDeals and n > 0
   local buyShown, sellShown = grouped("buy", buys), grouped("sell", sells)
   if onDeals then state.offset = max(0, min(state.offset, max(#buyShown, #sellShown) - DEALS)) end
-  for kind, col in pairs(columns) do
+  local barShown = showDeals and tsm and state.house == UnitFactionGroup("player")
+  nextBar:SetShown(barShown)
+  if barShown then fillNext(sells) end
+  for i, kind in ipairs({ "buy", "sell" }) do
+    local col = columns[kind]
+    col:ClearAllPoints()
+    col:SetPoint("TOPLEFT", content, "TOPLEFT", (i - 1) * (COL_W + 14), barShown and -NEXT_H or 0)
     col:SetShown(showDeals)
     col.empty:SetShown(#(kind == "buy" and buys or sells) == 0)
     col.empty:SetText((not tsm and L.noPrices) or (kind == "buy" and L.noBuyText) or L.noSellText)
@@ -1149,7 +1202,7 @@ local function post(r, quantity)
   if not r.price then return chat(L.noPrice) end
   local location = findInBags(r.entry.id)
   if not location then return chat(L.notInBags) end
-  local unit = max(100, floor(r.price / 100) * 100)
+  local unit = unitPrice(r.price)
   local status = C_AuctionHouse.GetItemCommodityStatus(location)
   if status == Enum.ItemCommodityStatus.Commodity then
     C_AuctionHouse.PostCommodity(location, 3, quantity, unit)
@@ -1161,6 +1214,12 @@ local function post(r, quantity)
     return chat(L.tryAgain)
   end
   chat(format(L.posted, quantity, C_Item.GetItemInfo(r.entry.id) or r.entry.id, money(unit)))
+  -- counted as listed at once, so the same batch is not offered again before the server shows it; read back after 2 s
+  -- (a failed post too), and refreshed once the post leaves pending
+  state.pending[#state.pending + 1] = { id = r.entry.id, n = quantity, at = GetTime() }
+  C_Timer.After(2, queryOwned)
+  C_Timer.After(Core.PENDING_FOR, refresh)
+  refresh()
   return true
 end
 
@@ -1176,19 +1235,25 @@ local function search(itemID)
   end
 end
 
--- A deal's button: Buy searches the item, Post sells the quantity typed beside it (the deal's N in the bags by default).
+-- A deal's button: Buy searches the item, Post lists the batch due (a batch, less what is still listed, from the bags).
 function ns.act(r)
   if not r then return end
   if r.signal == "buy" then return search(r.entry.id) end
-  if post(r, Core.keptQty(chosen[r.entry.id], r.post)) then chosen[r.entry.id] = nil end
+  if r.bags > 0 and r.post == 0 then return end   -- a batch still listed
+  post(r, r.post)
 end
 
--- A quantity typed on a sell card is kept while it reads; the box shows the kept one again when left.
-function ns.typeQty(r, typed)
-  local n = r and r.post > 0 and Core.sellQty(typed, r.bags)
-  if not n then return end
-  chosen[r.entry.id] = { n = n, post = r.post }
-  ns.render()
+-- The big button: the next batch due; the bar then moves to the next item due.
+function ns.postNext() if state.next then post(state.next, state.next.post) end end
+
+-- A batch size typed on a sell card is saved for the item while it reads, an empty box going back to the default;
+-- the box shows the batch again when left.
+function ns.typeBatch(r, typed)
+  if not r then return end
+  local n = Core.batchQty(typed)
+  if not n and typed ~= "" then return end
+  r.entry.batch = n
+  refresh()
 end
 
 -- A flip line searches its item at the open auction house; not during a scan, whose results the search would replace.
@@ -1522,6 +1587,12 @@ events:RegisterEvent("BAG_UPDATE_DELAYED")
 events:RegisterEvent("GET_ITEM_INFO_RECEIVED")
 events:RegisterEvent("AUCTION_HOUSE_SHOW")
 events:RegisterEvent("AUCTION_HOUSE_CLOSED")
+events:RegisterEvent("OWNED_AUCTIONS_UPDATED")
+events:RegisterEvent("AUCTION_HOUSE_AUCTION_CREATED")
+events:RegisterEvent("AUCTION_CANCELED")
+events:RegisterEvent("AUCTION_HOUSE_THROTTLED_SYSTEM_READY")
+-- This character's auctions: asked when the auction house opens, a second after a post or a cancel, and again once the
+-- server takes queries while they are unread or a post is pending (a query it dropped).
 events:SetScript("OnEvent", function(_, event, arg)
   if event == "ADDON_LOADED" then
     if arg ~= addonName then return end
@@ -1537,11 +1608,22 @@ events:SetScript("OnEvent", function(_, event, arg)
   elseif event == "GET_ITEM_INFO_RECEIVED" then
     ns.render()
   elseif event == "AUCTION_HOUSE_CLOSED" then
-    state.house = nil
+    state.house, state.read, state.pending = nil, nil, {}
     if state.autoOpened then f:Hide() end
-    ns.render()
+    refresh()
+  elseif event == "OWNED_AUCTIONS_UPDATED" then
+    if not state.house then return end
+    local infos = {}
+    for i = 1, C_AuctionHouse.GetNumOwnedAuctions() do infos[#infos + 1] = C_AuctionHouse.GetOwnedAuctionInfo(i) end
+    state.read = Core.owned(infos)
+    refresh()
+  elseif event == "AUCTION_HOUSE_THROTTLED_SYSTEM_READY" then
+    if (not state.read or #state.pending > 0) and not Scan.running() then queryOwned() end   -- the scan has its turn
+  elseif event == "AUCTION_HOUSE_AUCTION_CREATED" or event == "AUCTION_CANCELED" then
+    C_Timer.After(1, queryOwned)
   elseif event == "AUCTION_HOUSE_SHOW" then
     state.house = Scan.houseHere()
+    queryOwned()
     if db and db.autoOpen and not f:IsShown() then
       -- Next frame: the default auction house window is shown by then (TradeSkillMaster's moves it off screen instead).
       C_Timer.After(0, function()
