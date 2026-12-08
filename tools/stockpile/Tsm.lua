@@ -7,6 +7,7 @@ ns.Tsm = Tsm
 function Tsm.available() return TSM_API ~= nil end
 
 local function price(source, itemString)
+  if not TSM_API then return nil end
   local ok, value = pcall(TSM_API.GetCustomPriceValue, source, itemString)
   return ok and value or nil
 end
@@ -16,6 +17,21 @@ function Tsm.saleStats(itemID)
   local s = "i:" .. itemID
   local sold = price("DBRegionSoldPerDay * 1000", s)   -- TSM rounds a custom price to a whole number: read it in thousandths
   return price("DBRegionSaleAvg", s) or price("DBMarket", s), sold and sold / 1000
+end
+
+-- The figures TSM's own item tooltip shows, in its order, as { ns.L key, value, decimal }; a source missing on this client
+-- is left out. Rates and counts read in thousandths, as TSM's tooltip does.
+local FIGURES = { { "tipMarket", "DBMarket" }, { "tipMinBuyout", "DBMinBuyout" }, { "tipHistorical", "DBHistorical" },
+  { "tipRegionMarket", "DBRegionMarketAvg" }, { "tipRegionSale", "DBRegionSaleAvg" },
+  { "tipSaleRate", "DBRegionSaleRate", true }, { "tipSoldPerDay", "DBRegionSoldPerDay", true } }
+
+function Tsm.figures(itemID)
+  local s, out = "i:" .. itemID, {}
+  for _, f in ipairs(FIGURES) do
+    local v = price(f[3] and f[2] .. " * 1000" or f[2], s)
+    if v then out[#out + 1] = { f[1], f[3] and v / 1000 or v, f[3] } end
+  end
+  return out
 end
 
 -- Held sums every character's bags, bank, mail and auctions, plus the warband bank.

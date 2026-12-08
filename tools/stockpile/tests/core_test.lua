@@ -233,15 +233,16 @@ eq(C.ruleValue("gold", "abc"), nil, "rule gold garbage")
 
 -- Flips: the validated mockup's five rows, plus one per skip reason.
 local G = 10000
+local function one(p, q) return { p, q, { { p, q } } } end   -- scanned at one price
 local bw = {
-  [1] = { 124000, 6 }, [2] = { 97500, 14 }, [3] = { 8200, 40 }, [4] = { 2100, 200 }, [5] = { 4100, 60 },
-  [10] = { 5000, 5 },        -- dearer than at home
-  [11] = { 5000, 5 },        -- not listed at home
-  [12] = { 5000, 5 },        -- cheaper than at home, but over the capped target
-  [13] = { 5000, 50 },       -- sells under 1 a day
-  [14] = { 5000, 50 },       -- no TSM data
-  [15] = { 10000, 100 },     -- profit 999.1 each: under 10%
-  [16] = { 10000, 9 },       -- 1001 each on 9: under 1g on the line
+  [1] = one(124000, 6), [2] = one(97500, 14), [3] = one(8200, 40), [4] = one(2100, 200), [5] = one(4100, 60),
+  [10] = one(5000, 5),        -- dearer than at home
+  [11] = one(5000, 5),        -- not listed at home
+  [12] = one(5000, 5),        -- cheaper than at home, but over the capped target
+  [13] = one(5000, 50),       -- sells under 1 a day
+  [14] = one(5000, 50),       -- no TSM data
+  [15] = one(10000, 100),     -- profit 999.1 each: under 10%
+  [16] = one(10000, 9),       -- 1001 each on 9: under 1g on the line
 }
 local home = {
   [1] = { 198000, 3 }, [2] = { 165000, 9 }, [3] = { 15200, 20 }, [4] = { 3000, 400 }, [5] = { 6200, 30 },
@@ -281,9 +282,80 @@ eq(#C.flips(bw, home, rules, statsOf).list, 3, "15g a line drops Dreamfoil and E
 rules.gold, rules.pct = G, 0
 eq(C.flips(bw, home, rules, statsOf).low, 1, "0% keeps the percent case")
 rules.sold, rules.pct, rules.gold = 0, 0, 0
-local one = C.flips({ [7] = { 100, 10 } }, { [7] = { 1000, 1 } }, rules, function() return 1000, 0.2 end)
-eq(one.list[1].n, 1, "at least one to buy")
+local minimal = C.flips({ [7] = { 100, 10 } }, { [7] = { 1000, 1 } }, rules, function() return 1000, 0.2 end)
+eq(minimal.list[1].n, 1, "at least one to buy")
 eq(#C.flips({}, home, rules, statsOf).list, 0, "no Blackwater scan: no flip")
+eq(minimal.list[1].single, false, "no depth scanned: one at the lowest, no single price marker")
+eq(minimal.list[1].blind, true, "no depth scanned: marked")
+eq(fl.list[1].blind, false, "depth scanned: not marked")
+
+-- Flips over the price depth: Icecap, 1 at 8s 37c, then 73 at 22s 69c, over the 17s 98c target.
+local icecap = { [9] = { 837, 1195, { { 837, 1 }, { 2269, 73 }, { 2369, 333 } } } }
+local icecapStats = function() return 1499, 658 end
+rules.sold, rules.pct, rules.gold = 2, 10, G
+fl = C.flips(icecap, { [9] = { 2500, 10 } }, rules, icecapStats)
+eq(#fl.list, 0, "one at a good price: 8s 71c profit, under 1g a line, the row disappears")
+eq(fl.low, 1, "counted as profit too low")
+rules.gold = 0
+fl = C.flips(icecap, { [9] = { 2500, 10 } }, rules, icecapStats)
+eq(fl.list[1].n, 1, "only the listing under the target is worth buying")
+eq(fl.list[1].single, true, "single price marker")
+eq(fl.list[1].cost, 837, "cost of that listing only")
+near(fl.list[1].total, 871, "profit of that listing only")
+eq(fl.list[1].listed, 1195, "total listed kept for the tooltip")
+eq(fl.spend, 837, "spend over the listings worth buying")
+
+-- Several levels: the highest price that still meets the rules, then 3 days of sales.
+local deep = { [8] = { 100, 65, { { 100, 5 }, { 150, 10 }, { 300, 50 } } } }
+rules.sold, rules.pct, rules.gold = 0, 30, 0
+fl = C.flips(deep, { [8] = { 400, 1 } }, rules, function() return 1000, 100 end)
+local d = fl.list[1]
+eq(d.n, 15, "levels at 1c and 1c 50 meet 30%, 3c does not")
+eq(d.top, 150, "highest price worth paying")
+eq(d.cost, 2000, "cost summed per level")
+near(d.total, 3700, "profit summed per level")
+near(d.each, 247, "profit each is the average")
+eq(d.single, false, "two price levels")
+eq(d.all, true, "limited by the prices, not by the sales")
+fl = C.flips(deep, { [8] = { 400, 1 } }, rules, function() return 1000, 4 end)
+d = fl.list[1]
+eq(d.n, 12, "3 days of 4 a day cut the second level")
+eq(d.cost, 1550, "part of the second level")
+eq(d.all, false, "limited by 3 days")
+fl = C.flips(deep, { [8] = { 400, 1 } }, rules, function() return 1000, 1 end)
+eq(fl.list[1].n, 3, "3 days of 1 a day inside the first level")
+eq(fl.list[1].single, false, "capped by the sales, not one price: no single price marker")
+fl = C.flips({ [8] = { 380, 5, { { 380, 5 } } } }, { [8] = { 400, 1 } }, rules, function() return 1000, 100 end)
+eq(#fl.list, 0, "first level already above the target after the cut: no flip")
+eq(fl.low, 1, "counted as profit too low")
+
+-- Price depth: listings folded into price levels, cheapest first, equal prices merged.
+local lv = {}
+for _, l in ipairs({ { 300, 2 }, { 100, 1 }, { 300, 5 }, { 200, 4 }, { 0, 3 }, { 150, nil } }) do C.depthAdd(lv, l[1], l[2]) end
+eq(#lv, 3, "three levels, empty listings left out")
+eq(lv[1][1] .. "/" .. lv[2][1] .. "/" .. lv[3][1], "100/200/300", "ascending prices")
+eq(lv[3][2], 7, "equal prices merged")
+lv = {}
+for i = 30, 1, -1 do C.depthAdd(lv, i, 1) end
+eq(#lv, 20, "the 20 cheapest levels kept")
+eq(lv[20][1], 20, "dearer levels dropped")
+C.depthAdd(lv, 25, 1)
+eq(#lv, 20, "a 21st, dearer level is dropped")
+eq(lv[20][1], 20, "the full list keeps its cheapest levels")
+C.depthAdd(lv, 0.5, 1)
+eq(lv[1][1] .. "/" .. lv[20][1], "0.5/19", "a cheaper level pushes the dearest out")
+
+-- The items a scan reads the depth of: tracked ones first, then at Blackwater the likely flips, biggest first.
+local scanned = { [1] = { 100, 5 }, [2] = { 500, 5 }, [3] = { 100, 1000 }, [4] = { 100, 5 } }
+local wantStats = { [1] = { 1000, 10 }, [2] = { 400, 10 }, [3] = { 1000, 1 } }
+local function wantOf(id) local s = wantStats[id]; if s then return s[1], s[2] end end
+local function joined(t) local o = {}; for i, x in ipairs(t) do o[i] = string.format("%d", x) end; return table.concat(o, " ") end
+eq(joined(C.depthWanted(scanned, true, nil, { 4, 9 }, wantOf)), "4 1 3", "tracked, then flips under the cap, biggest first")
+eq(joined(C.depthWanted(scanned, true, { [1] = { 150, 1 } }, { 4 }, wantOf)), "4 1", "faction house scanned: its price caps, unlisted items out")
+eq(joined(C.depthWanted(scanned, false, nil, { 4, 1 }, wantOf)), "4 1", "faction house scan: tracked items only")
+local many = {}
+for i = 1, 200 do many[i] = { 100, 5 } end
+eq(#C.depthWanted(many, true, nil, {}, function() return 1000, 10 end), 150, "at most 150 depth searches a scan")
 
 -- Categories: from the item class and subclass; not loaded yet (nil) goes to Misc.
 eq(C.category(7, 9), "plants", "trade goods, herb")

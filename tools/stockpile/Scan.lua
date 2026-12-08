@@ -1,13 +1,16 @@
 local _, ns = ...
 
 -- Scans the open auction house as Auctionator's summary scan does on this client: an empty browse query, read page by
--- page, gives every item's lowest buyout and quantity listed. C_AuctionHouse.ReplicateItems exists too, but allows one
--- scan per 15 minutes and can disconnect.
+-- page, gives every item's lowest buyout and quantity listed; then one item search each, for the items the caller names,
+-- gives their price depth. C_AuctionHouse.ReplicateItems exists too, but allows one scan per 15 minutes and can disconnect.
 local Scan = {}
 ns.Scan = Scan
 
 local QUERY = { searchString = "", sorts = {}, filters = {}, itemClassFilters = {} }
 local PAGE_TIMEOUT = 20   -- seconds without an answer before the scan stops
+local DEPTH_TIMEOUT = 5   -- seconds without an answer before a depth search skips its item
+local PRICE_SORTS = Enum and Enum.AuctionHouseSortOrder
+  and { { sortOrder = Enum.AuctionHouseSortOrder.Price, reverseSort = false } } or {}
 -- Stranglethorn, Tanaris, Winterspring: the Classic map ids, then the retail ones (Cape of Stranglethorn included).
 local BLACKWATER_MAPS = { [1434] = true, [1446] = true, [1452] = true, [224] = true, [210] = true, [71] = true, [83] = true }
 local events = CreateFrame("Frame")
@@ -34,34 +37,60 @@ local function stop(reason)
   if r and reason then r.onStop(reason) end
 end
 
--- The timeout is armed first: a throttle that never frees up, or a request that fails, still ends the scan.
-local function send(fn)
+-- The timeout is armed first: a throttle that never frees up, or a request that fails, still ends the scan, or calls
+-- onFail when given, after timeout seconds (PAGE_TIMEOUT by default).
+local function send(fn, onFail, timeout)
   local token, r = {}, run
+  local fail = onFail or function() stop(ns.L.stopNoAnswer) end
   run.token = token
-  C_Timer.After(PAGE_TIMEOUT, function()
-    if run == r and r.token == token then stop(ns.L.stopNoAnswer) end
+  C_Timer.After(timeout or PAGE_TIMEOUT, function()
+    if run == r and r.token == token then fail() end
   end)
-  if not C_AuctionHouse.IsThrottledMessageSystemReady() then run.pending = fn; return end
+  if not C_AuctionHouse.IsThrottledMessageSystemReady() then run.pending, run.pendingFail, run.pendingTimeout = fn, onFail, timeout; return end
   run.pending = nil
   sending = true
   local ok = pcall(fn)
   sending = nil
-  if not ok then stop(ns.L.stopNoAnswer) end
+  if not ok then fail() end
 end
 
 local function more() C_AuctionHouse.RequestMoreBrowseResults() end
 
--- Rescan: the ids of the house's last scan searched BATCH at a time, one item key each; done once every id is searched.
+-- Depth: one item search per wanted id, in turn; an item that gets no answer keeps no depth, the scan goes on.
+-- shortcut: only the first page of each search is read; the cheapest listings come first, which is what a flip buys.
+local nextDepth
+local function skipDepth()
+  run.token, run.done = nil, run.done + 1
+  nextDepth()
+end
+
+function nextDepth()
+  local id = run.wanted[run.done + 1]
+  if not id then
+    local r = run
+    stop()
+    return r.onDone(r.items, r.count)
+  end
+  pcall(run.onProgress, run.count, run.done, #run.wanted)   -- a window that fails to draw must not wedge the scan
+  send(function() C_AuctionHouse.SendSearchQuery(C_AuctionHouse.MakeItemKey(id), PRICE_SORTS, true) end, skipDepth,
+    DEPTH_TIMEOUT)
+end
+
+-- Once the items are read, by a whole scan or a rescan: the depth of the ids the caller names.
+local function startDepth()
+  local ok, wanted = pcall(run.depthIds, run.items)
+  run.token, run.wanted, run.done = nil, ok and wanted or {}, 0
+  nextDepth()
+end
+
+-- Rescan: the ids of the house's last scan searched BATCH at a time, one item key each; once every id is searched, the
+-- depth phase.
 -- shortcut: the search is on the base item key, so a gear item listed only as variants drops out; search each variant's
 -- key if it ever matters.
 local BATCH = 100
 local function nextBatch()
   local first = run.done + 1
-  if not run.ids[first] then
-    local r = run
-    stop()
-    return r.onDone(r.items, r.count)
-  end
+  if not run.ids[first] then return startDepth() end
   local keys = {}
   run.batch = {}
   for i = first, math.min(first + BATCH - 1, #run.ids) do
@@ -72,10 +101,34 @@ local function nextBatch()
   send(function() C_AuctionHouse.SearchForItemKeys(keys, {}) end)
 end
 
+-- The results of the item searched: commodities by item id, other items by item key; their listings become its depth.
+local function onDepth(event, arg)
+  local id = run.wanted[run.done + 1]
+  if not run.token or not id then return end
+  local levels, Core = {}, ns.Core
+  if event == "COMMODITY_SEARCH_RESULTS_UPDATED" then
+    if arg ~= id then return end
+    for i = 1, C_AuctionHouse.GetNumCommoditySearchResults(id) do
+      local l = C_AuctionHouse.GetCommoditySearchResultInfo(id, i)
+      if l then Core.depthAdd(levels, l.unitPrice, l.quantity) end
+    end
+  else
+    if type(arg) ~= "table" or arg.itemID ~= id then return end
+    for i = 1, C_AuctionHouse.GetNumItemSearchResults(arg) do
+      local l = C_AuctionHouse.GetItemSearchResultInfo(arg, i)
+      if l and l.buyoutAmount and l.quantity and l.quantity > 0 then
+        Core.depthAdd(levels, math.floor(l.buyoutAmount / l.quantity), l.quantity)
+      end
+    end
+  end
+  if #levels > 0 then run.items[id][3] = levels end   -- nothing read (a gear item's base key): the lowest stands
+  skipDepth()
+end
+
 -- Browse results are cumulative: the whole list is folded again on each page.
 local function onResults()
   local all = C_AuctionHouse.GetBrowseResults() or {}
-  if not run.token or (#all <= run.seen and not C_AuctionHouse.HasFullBrowseResults()) then return end
+  if run.wanted or not run.token or (#all <= run.seen and not C_AuctionHouse.HasFullBrowseResults()) then return end
   run.token, run.seen = nil, #all
   if run.ids then
     if not C_AuctionHouse.HasFullBrowseResults() then return send(more) end
@@ -85,23 +138,21 @@ local function onResults()
     return nextBatch()
   end
   run.items, run.count = ns.Core.fold(all)
-  if C_AuctionHouse.HasFullBrowseResults() then
-    local r = run
-    stop()
-    return r.onDone(r.items, r.count)
-  end
+  if C_AuctionHouse.HasFullBrowseResults() then return startDepth() end
   run.onProgress(run.count)
   send(more)
 end
 
-events:SetScript("OnEvent", function(_, event)
+events:SetScript("OnEvent", function(_, event, ...)
   if not run then return end
   if event == "AUCTION_HOUSE_THROTTLED_SYSTEM_READY" then
-    if run.pending then send(run.pending) end
+    if run.pending then send(run.pending, run.pendingFail, run.pendingTimeout) end
   elseif event == "AUCTION_HOUSE_BROWSE_FAILURE" then
     stop(ns.L.stopNoAnswer)
   elseif event == "AUCTION_HOUSE_CLOSED" then
     stop(ns.L.stopClosed)
+  elseif event == "COMMODITY_SEARCH_RESULTS_UPDATED" or event == "ITEM_SEARCH_RESULTS_UPDATED" then
+    if run.wanted then onDepth(event, ...) end
   else
     onResults()
   end
@@ -114,24 +165,28 @@ end
 hooksecurefunc(C_AuctionHouse, "SendBrowseQuery", onOtherQuery)
 hooksecurefunc(C_AuctionHouse, "SearchForFavorites", onOtherQuery)
 hooksecurefunc(C_AuctionHouse, "SearchForItemKeys", onOtherQuery)
+hooksecurefunc(C_AuctionHouse, "SendSearchQuery", onOtherQuery)
 
 local function begin(handlers)
-  run = { seen = 0, count = 0, onProgress = handlers.onProgress, onDone = handlers.onDone, onStop = handlers.onStop }
+  run = { seen = 0, count = 0, onProgress = handlers.onProgress, onDone = handlers.onDone, onStop = handlers.onStop,
+    depthIds = handlers.depthIds }
   for _, event in ipairs({ "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED", "AUCTION_HOUSE_BROWSE_RESULTS_ADDED",
-    "AUCTION_HOUSE_BROWSE_FAILURE", "AUCTION_HOUSE_THROTTLED_SYSTEM_READY", "AUCTION_HOUSE_CLOSED" }) do
+    "AUCTION_HOUSE_BROWSE_FAILURE", "AUCTION_HOUSE_THROTTLED_SYSTEM_READY", "AUCTION_HOUSE_CLOSED",
+    "COMMODITY_SEARCH_RESULTS_UPDATED", "ITEM_SEARCH_RESULTS_UPDATED" }) do
     events:RegisterEvent(event)
   end
 end
 
--- handlers: onProgress(count), onDone(items, count) once the whole house is read, onStop(reason) when it is not.
+-- handlers: onProgress(count, depth searched, depth wanted), depthIds(items) the ids to search the depth of, onDone(items,
+-- count) once the whole house is read, onStop(reason) when it is not.
 function Scan.start(handlers)
   if run then return end
   begin(handlers)
   send(function() C_AuctionHouse.SendBrowseQuery(QUERY) end)
 end
 
--- The same handlers, onProgress(items searched) aside; onDone gets the items still listed, in a fresh table, so a
--- rescan that does not finish leaves the last scan untouched.
+-- The same handlers, onProgress(items searched) during the batches; onDone gets the items still listed, with their depth,
+-- in a fresh table, so a rescan that does not finish leaves the last scan untouched.
 function Scan.rescan(ids, handlers)
   if run then return end
   begin(handlers)

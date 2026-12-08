@@ -177,10 +177,13 @@ end
 -- Flip ------------------------------------------------------------------------
 
 local FLIP_CAP, FLIP_DAYS, SCAN_OLD = 1.2, 3, 2 * 3600   -- target capped at avg sale +20%, buy ~3 days of sales, scan old after 2 h
+-- shortcut: a scan reads the price depth of at most 150 items, a few minutes at the throttle, and keeps 20 levels each, more
+-- than 3 days of sales reach; raise them if flips are missed.
+local DEPTH_MAX, DEPTH_LEVELS = 150, 20
 
--- Browse rows of a scan, folded per item: { [itemID] = { lowest buyout each, quantity listed } } and the item count.
--- shortcut: gear variants fold under their base itemID and the quantity counts listings above the lowest too (a flip's
--- cost is a lower bound, its profit an upper bound); per-listing prices need a ReplicateItems scan.
+-- Browse rows of a scan, folded per item: { [itemID] = { lowest buyout each, quantity listed } } and the item count; the
+-- price depth, when searched, joins as a third field (depthAdd).
+-- shortcut: gear variants fold under their base itemID.
 function Core.fold(rows)
   local items, count = {}, 0
   for _, row in ipairs(rows) do
@@ -195,6 +198,52 @@ function Core.fold(rows)
     end
   end
   return items, count
+end
+
+-- One listing of an item search folded into its price levels { { price each, quantity }, ... }, cheapest first, equal
+-- prices merged; the full scan and the rescan record the depth through it.
+function Core.depthAdd(levels, price, quantity)
+  if not (price and price > 0 and quantity and quantity > 0) then return levels end
+  for i, l in ipairs(levels) do
+    if l[1] == price then l[2] = l[2] + quantity; return levels end
+    if l[1] > price then
+      table.insert(levels, i, { price, quantity })
+      levels[DEPTH_LEVELS + 1] = nil
+      return levels
+    end
+  end
+  if #levels < DEPTH_LEVELS then levels[#levels + 1] = { price, quantity } end
+  return levels
+end
+
+-- The ids a scan of items searches the depth of: the tracked ones listed there, then at Blackwater (bw) the likely flips,
+-- the biggest first: cheaper after the cut than the average sale cap and the faction house's lowest (home, when scanned,
+-- leaves its unlisted items out), whatever the rules, so a rule changed later needs no new scan.
+function Core.depthWanted(items, bw, home, tracked, stats)
+  local out, seen, likely = {}, {}, {}
+  for _, id in ipairs(tracked) do
+    if items[id] and not seen[id] then out[#out + 1], seen[id] = id, true end
+  end
+  if bw then
+    for id, b in pairs(items) do
+      local avg, sold = stats(id)
+      if avg and sold and not seen[id] and (not home or home[id]) then
+        local target = floor(avg * FLIP_CAP)
+        if home then target = min(target, home[id][1]) end
+        local each = target * CUT - b[1]
+        if each > 0 then likely[#likely + 1] = { id = id, v = each * min(b[2], max(1, floor(sold * FLIP_DAYS))) } end
+      end
+    end
+  end
+  table.sort(likely, function(a, b)
+    if a.v ~= b.v then return a.v > b.v end
+    return a.id < b.id
+  end)
+  for _, l in ipairs(likely) do
+    if #out >= DEPTH_MAX then break end
+    out[#out + 1] = l.id
+  end
+  return out
 end
 
 -- A rescan's items, in id order: those of the house's last scan.
@@ -287,17 +336,29 @@ function Core.flips(bw, home, rules, stats)
       else
         local cap = floor(avg * FLIP_CAP)
         local target = min(h[1], cap)
-        local each, days = target * CUT - buy, max(1, floor(sold * FLIP_DAYS))
-        local n = min(listed, days)
+        local days = max(1, floor(sold * FLIP_DAYS))
         if buy >= target then
           t.dear = t.dear + 1
-        elseif each * 100 < rules.pct * buy or n * each < rules.gold then
-          t.low = t.low + 1
         else
-          t.list[#t.list + 1] = { id = id, buy = buy, listed = listed, home = h[1], homeListed = h[2], target = target,
-            capped = cap < h[1], cap = cap, avg = avg, sold = sold, each = each, pct = each / buy, n = n,
-            all = listed <= days, cost = n * buy, total = n * each }
-          t.spend, t.profit = t.spend + n * buy, t.profit + n * each
+          -- The listings, cheapest first, up to the highest price that still makes the profit each; no depth scanned
+          -- (an older scan) counts one at the lowest, never the whole quantity listed.
+          local levels = b[3] or { { buy, 1 } }
+          local n, cost, used, top = 0, 0, 0, buy
+          for _, l in ipairs(levels) do
+            local p = l[1]
+            if n >= days or (target * CUT - p) * 100 < rules.pct * p then break end
+            local q = min(l[2], days - n)
+            n, cost, used, top = n + q, cost + q * p, used + 1, p
+          end
+          local total = n * target * CUT - cost
+          if n == 0 or total < rules.gold then
+            t.low = t.low + 1
+          else
+            t.list[#t.list + 1] = { id = id, buy = buy, top = top, listed = listed, home = h[1], homeListed = h[2],
+              target = target, capped = cap < h[1], cap = cap, avg = avg, sold = sold, each = total / n, pct = total / cost,
+              n = n, all = n < days, single = b[3] ~= nil and used == 1 and n < days, blind = b[3] == nil, cost = cost, total = total }
+            t.spend, t.profit = t.spend + cost, t.profit + total
+          end
         end
       end
     end

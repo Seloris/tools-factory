@@ -710,6 +710,7 @@ end
 
 -- Percent of a scan in progress against the house's previous scan; nil without one.
 local function scanPct(house)
+  if state.depthOf and state.depthOf > 0 then return min(99, floor(state.depthDone / state.depthOf * 100)) end
   local last = scans()[house]
   if last and last.count > 0 then return min(99, floor((state.scanned or 0) / last.count * 100)) end
 end
@@ -725,7 +726,8 @@ local function houseCard(c, house, color, unscanned)
   if running then
     local n = Core.thousands(state.scanned or 0)
     c.value:SetText(p and format(L.scanningPct, p) or L.scanningNow)
-    c.note:SetText(p and format(L.scanningOf, n, Core.thousands(scan.count)) or format(L.scanningItems, n))
+    c.note:SetText(state.depthOf and format(L.scanningDepth, state.depthDone, state.depthOf)
+      or p and format(L.scanningOf, n, Core.thousands(scan.count)) or format(L.scanningItems, n))
     if p then c.prog.bar:SetWidth(max(1, (CARD_W - 24) * p / 100)) end
   elseif not scan then
     c.value:SetText(GREY .. L.neverScanned .. "|r")
@@ -777,13 +779,14 @@ local function fillFlipRow(row, r)
   row.r = r
   row.icon:SetTexture(C_Item.GetItemIconByID(r.id))
   c.item:SetText(itemLabel(r.id))
-  c.bw:SetText(money(r.buy) .. format(L.listedQty, r.listed))
+  c.bw:SetText(money(r.buy) .. format(L.listedQty, r.n))
   c.target:SetText(money(r.target) .. (r.capped and L.capTag or ""))
   c.avg:SetText(money(r.avg))
   c.sold:SetText(Core.perDay(r.sold))
   c.each:SetText(GREEN .. money(r.each, true) .. "|r")
   c.pct:SetText(GREEN .. pct(r.pct) .. "|r")
-  c.n:SetText(format("%d", r.n) .. (r.all and L.allListed or L.threeDays))
+  c.n:SetText(format("%d", r.n) .. (r.blind and L.noDepth or not r.all and L.threeDays or r.single and L.onePrice
+    or L.allListed))
   c.total:SetText(GREEN .. money(r.total, true) .. "|r")
 end
 
@@ -931,7 +934,7 @@ function ns.render()
     hint:SetWidth(W - 32 - 344)
     hint:SetText(state.flipReady and L.hintFlip or L.hintScan)
     checkButton:SetEnabled(state.house ~= nil and not Scan.running())
-    checkButton:SetText((rescanning and format(L.rescanningButton, Core.thousands(state.scanned or 0),
+    checkButton:SetText((rescanning and not state.depthOf and format(L.rescanningButton, Core.thousands(state.scanned or 0),
       Core.thousands(state.rescanTotal or 0)))
       or (Scan.running() and (p and format(L.scanningButton, p) or L.scanningBusy))
       or (state.house and format(L.scanAt, houseName(state.house))) or L.openAnyAH)
@@ -964,11 +967,16 @@ end
 local function scanHouse(ids)
   local house = state.house
   if not house or Scan.running() then return end
-  state.scanning, state.scanned, state.rescanTotal = house, 0, ids and #ids
+  state.scanning, state.scanned, state.depthOf, state.rescanTotal = house, 0, nil, ids and #ids
   local handlers = {
-    onProgress = function(n)
-      state.scanned = n
+    onProgress = function(n, done, total)
+      state.scanned, state.depthDone, state.depthOf = n, done, total
       ns.render()
+    end,
+    depthIds = function(items)
+      local tracked, home = {}, scans()[UnitFactionGroup("player")]
+      for i, e in ipairs(db.items) do tracked[i] = e.id end
+      return Core.depthWanted(items, house == BLACKWATER, home and home.items, tracked, saleStats)
     end,
     onDone = function(items, n)
       scans()[house] = { time = time(), count = n, items = items }
@@ -1074,17 +1082,45 @@ function ns.flipClick(r)
   if r and not Scan.running() then search(r.id) end
 end
 
+local function line(k, v) GameTooltip:AddDoubleLine(k, v, 0.66, 0.66, 0.66, 1, 1, 1) end
+
+-- Under every row's tooltip: TSM's own figures, then each house's last scan of the item, its cheapest price levels (else
+-- its lowest buyout and quantity listed) and the scan's age.
+local DEPTH_SHOWN = 4
+local function addDetail(id)
+  for _, fig in ipairs(Tsm.figures(id)) do
+    local v = fig[2]
+    if fig[1] == "tipSaleRate" then v = format("%.3f", v) elseif fig[3] then v = Core.perDay(v) else v = money(v) end
+    line(L[fig[1]], v)
+  end
+  for _, house in ipairs({ UnitFactionGroup("player"), BLACKWATER }) do
+    local scan = scans()[house]
+    local it = scan and scan.items[id]
+    if it then
+      local parts = {}
+      for i, l in ipairs(it[3] or { { it[1], it[2] } }) do
+        if i > DEPTH_SHOWN then break end
+        parts[i] = money(l[1]) .. format(" × %d", l[2])
+      end
+      line(format(L.tipScan, houseName(house), (Core.scanAge(time() - scan.time))), table.concat(parts, DIM .. ", |r"))
+    end
+  end
+end
+
 function ns.flipTip(owner, r)
   if not r then return end
-  local function line(k, v) GameTooltip:AddDoubleLine(k, v, 0.66, 0.66, 0.66, 1, 1, 1) end
   GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
   GameTooltip:SetText(itemLabel(r.id))
   line(L.tipBw, money(r.buy) .. format(" × %d", r.listed))
+  if r.top > r.buy then line(L.tipTop, money(r.top)) end
   line(format(L.tipHome, UnitFactionGroup("player")), money(r.home) .. format(" × %d", r.homeListed))
   if r.capped then line(L.tipCap, money(r.cap)) end
   line(L.tipCut, money(r.target * Core.CUT))
   line(L.tipEach, GREEN .. money(r.each, true) .. " (" .. pct(r.pct) .. ")|r")
   line(r.all and format(L.tipBuyAll, r.n) or format(L.tipBuyDays, r.n, Core.perDay(r.sold)), money(r.cost))
+  if r.single then GameTooltip:AddLine(format(L.tipSingle, r.n, money(r.top)), 1, 0.71, 0) end
+  if r.blind then GameTooltip:AddLine(L.tipNoDepth, 1, 0.71, 0) end
+  addDetail(r.id)
   GameTooltip:AddLine(L.tipClick, C_BUY[1], C_BUY[2], C_BUY[3])
   GameTooltip:Show()
 end
@@ -1108,6 +1144,7 @@ function ns.showTip(owner, r)
     GameTooltip:AddDoubleLine(L.tipBank, format("%d", r.bank), 0.66, 0.66, 0.66, 1, 1, 1)
     GameTooltip:AddDoubleLine(L.tipHeld, format("%d", r.held), 0.66, 0.66, 0.66, 1, 1, 1)
   end
+  addDetail(r.entry.id)
   GameTooltip:Show()
 end
 

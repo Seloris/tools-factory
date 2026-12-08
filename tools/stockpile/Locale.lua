@@ -123,6 +123,7 @@ ns.L = {
   scanningNow = "scanning…",
   scanningOf = "%s of %s items",
   scanningItems = "%s items",
+  scanningDepth = "price depth: %d of %d items",
   ruleSold = "Sold per day", ruleProfit = "Profit", atLeast = "at least", ruleEach = "% each,", ruleLine = "a line",
   flipsValue = "%d flips · %s",
   flipsNote = "%s expected after the 5%% cut",
@@ -134,7 +135,9 @@ ns.L = {
   colPct = "%", colN = "Buy", colTotal = "Profit",
   listedQty = "  |cffa8a8a8× %d|r",
   capTag = "  |cffffb400cap|r",
-  allListed = "  |cffa8a8a8all listed|r",
+  allListed = "  |cffa8a8a8all worth it|r",
+  onePrice = "  |cffffb400one price|r",
+  noDepth = "  |cffffb400no depth|r",
   threeDays = "  |cffa8a8a83 days|r",
   sumLine = "|cffa8a8a8Flips:|r %d     |cffa8a8a8To spend:|r %s     |cffa8a8a8Expected profit:|r %s",
   sumNone = "|cffa8a8a8Flips:|r 0",
@@ -144,7 +147,12 @@ ns.L = {
   skipDear = "%s not cheaper at Blackwater",
 
   tipBw = "Blackwater lowest", tipHome = "%s lowest", tipCap = "Cap: avg sale +20%", tipCut = "After the 5% cut",
-  tipEach = "Profit each", tipBuyDays = "Buy %d (3 days at %s / day)", tipBuyAll = "Buy %d (all listed)",
+  tipEach = "Profit each", tipBuyDays = "Buy %d (3 days at %s / day)", tipBuyAll = "Buy %d (all worth it)",
+  tipTop = "Worth buying up to", tipSingle = "Only %d at %s is worth buying.",
+  tipNoDepth = "Price levels not scanned: counts 1 at the lowest. Scan Blackwater again.",
+  tipMarket = "Market value", tipMinBuyout = "Min buyout", tipHistorical = "Historical price",
+  tipRegionMarket = "Region market avg", tipRegionSale = "Region sale avg", tipSaleRate = "Region sale rate",
+  tipSoldPerDay = "Region sold per day", tipScan = "%s · %s",
   tipClick = "Click: search it at this auction house.",
 
   flipStart = "Scan %s to find flips",
@@ -157,9 +165,10 @@ ns.L = {
   noFlipText = "No item is cheap enough at Blackwater to resell here with your rules.\n"
     .. "Blackwater prices move fast: scan it again later, or loosen the rules above.",
   hintFlip = "Click a line to search the item at this auction house. Buy at Blackwater, post at your faction's auction "
-    .. "house.\nScan records the lowest buyout of every item here; scans are shared by all your characters.",
-  hintScan = "Scan records the lowest buyout of every item at the auction house you stand at; scans are shared by all "
+    .. "house.\nScan records the lowest buyout of every item here, and the prices of the likely flips; scans are shared by all "
     .. "your characters.",
+  hintScan = "Scan records the lowest buyout of every item at the auction house you stand at, and the prices of the likely "
+    .. "flips; scans are shared by all your characters.",
   scanAt = "Scan %s",
   scanningButton = "Scanning… %d%%",
   scanningBusy = "Scanning…",
