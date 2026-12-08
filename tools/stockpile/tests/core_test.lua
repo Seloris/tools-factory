@@ -192,4 +192,97 @@ t = C.summary(waits)
 eq(#t.near, 3, "three nearest")
 eq(t.near[1].price, 3410, "nearest first")
 
+-- Scan: browse rows folded per item, lowest buyout and quantity summed; pets left out.
+local items, n = C.fold({
+  { itemKey = { itemID = 1, itemLevel = 10 }, minPrice = 500, totalQuantity = 3 },
+  { itemKey = { itemID = 1, itemLevel = 20 }, minPrice = 400, totalQuantity = 2 },
+  { itemKey = { itemID = 2 }, minPrice = 900, totalQuantity = 1 },
+  { itemKey = { itemID = 82800, battlePetSpeciesID = 40 }, minPrice = 100, totalQuantity = 1 },
+  { itemKey = { itemID = 3 }, minPrice = 0, totalQuantity = 4 },
+})
+eq(n, 2, "fold counts items")
+eq(items[1][1], 400, "fold keeps the lowest buyout")
+eq(items[1][2], 5, "fold sums the quantity")
+eq(items[82800], nil, "fold leaves pets out")
+eq(items[3], nil, "fold leaves rows without buyout out")
+eq(select(2, C.fold({})), 0, "fold nothing")
+
+-- Scan age: old after 2 hours.
+local age, old = C.scanAge(30)
+eq(age, "scanned just now", "age under a minute")
+eq(old, false, "fresh scan")
+eq(C.scanAge(25 * 60), "scanned 25 min ago", "age in minutes")
+age, old = C.scanAge(2 * 3600 - 1)
+eq(old, false, "just under 2 h is fresh")
+age, old = C.scanAge(2 * 3600 + 10 * 60)
+eq(age, "scanned 2 h 10 min ago", "age in hours")
+eq(old, true, "2 h and more is old")
+eq(C.scanAge(3 * 86400), "scanned 3 d ago", "age in days")
+
+eq(C.perDay(4.2), "4.2", "sold per day under 10")
+eq(C.perDay(18.4), "18", "sold per day from 10")
+
+-- Rules typed in the Rules card: nil keeps the previous value.
+eq(C.ruleValue("sold", "1.5"), 1.5, "rule sold decimals")
+eq(C.ruleValue("sold", "x"), nil, "rule sold garbage")
+eq(C.ruleValue("sold", "-1"), nil, "rule sold negative")
+eq(C.ruleValue("pct", "10"), 10, "rule pct")
+eq(C.ruleValue("pct", ""), nil, "rule pct empty")
+eq(C.ruleValue("gold", "15g"), 150000, "rule gold")
+eq(C.ruleValue("gold", "abc"), nil, "rule gold garbage")
+
+-- Flips: the validated mockup's five rows, plus one per skip reason.
+local G = 10000
+local bw = {
+  [1] = { 124000, 6 }, [2] = { 97500, 14 }, [3] = { 8200, 40 }, [4] = { 2100, 200 }, [5] = { 4100, 60 },
+  [10] = { 5000, 5 },        -- dearer than at home
+  [11] = { 5000, 5 },        -- not listed at home
+  [12] = { 5000, 5 },        -- cheaper than at home, but over the capped target
+  [13] = { 5000, 50 },       -- sells under 1 a day
+  [14] = { 5000, 50 },       -- no TSM data
+  [15] = { 10000, 100 },     -- profit 999.1 each: under 10%
+  [16] = { 10000, 9 },       -- 1001 each on 9: under 1g on the line
+}
+local home = {
+  [1] = { 198000, 3 }, [2] = { 165000, 9 }, [3] = { 15200, 20 }, [4] = { 3000, 400 }, [5] = { 6200, 30 },
+  [10] = { 5000, 1 }, [12] = { 9000, 1 }, [13] = { 9000, 1 }, [14] = { 9000, 1 }, [15] = { 11578, 1 }, [16] = { 11580, 1 },
+}
+local stats = {
+  [1] = { 171000, 4.2 }, [2] = { 126000, 2.1 }, [3] = { 13800, 18 }, [4] = { 2900, 60 }, [5] = { 5800, 35 },
+  [12] = { 4000, 10 }, [13] = { 9000, 0.5 }, [15] = { 99999, 100 }, [16] = { 99999, 3 },
+}
+local function statsOf(id) local s = stats[id]; if s then return s[1], s[2] end end
+local rules = { sold = 1, pct = 10, gold = G }
+local fl = C.flips(bw, home, rules, statsOf)
+local ids = {}
+for i, x in ipairs(fl.list) do ids[i] = string.format("%d", x.id) end
+eq(table.concat(ids, " "), "1 2 3 4 5", "flips by total profit")
+eq(fl.list[1].target, 198000, "target is the faction lowest under the cap")
+eq(fl.list[1].capped, false, "no cap")
+eq(fl.list[1].n, 6, "buy all listed")
+eq(fl.list[1].all, true, "capped by what is listed")
+near(fl.list[1].each, 64100, "profit each after the cut")
+near(fl.list[1].total, 384600, "profit on the line")
+eq(fl.list[2].target, 151200, "target capped at avg sale + 20%")
+eq(fl.list[2].capped, true, "cap applies")
+eq(fl.list[2].n, 6, "3 days of sales")
+eq(fl.list[2].all, false, "capped by 3 days")
+eq(C.pct(fl.list[2].pct), "+47%", "profit percent of the Blackwater price")
+eq(fl.list[4].n, 180, "3 days of 60 a day")
+eq(fl.list[2].cost, 6 * 97500, "line cost")
+eq(fl.spend, 2281000, "total to spend")
+near(fl.profit, 1153440, "expected profit")
+eq(fl.dear, 3, "not cheaper: dearer, not at home, over the cap")
+eq(fl.slow, 2, "slow: under the minimum sales, no TSM data")
+eq(fl.low, 2, "profit too low: percent, gold on the line")
+
+rules.gold = 15 * G
+eq(#C.flips(bw, home, rules, statsOf).list, 3, "15g a line drops Dreamfoil and Elemental Fire")
+rules.gold, rules.pct = G, 0
+eq(C.flips(bw, home, rules, statsOf).low, 1, "0% keeps the percent case")
+rules.sold, rules.pct, rules.gold = 0, 0, 0
+local one = C.flips({ [7] = { 100, 10 } }, { [7] = { 1000, 1 } }, rules, function() return 1000, 0.2 end)
+eq(one.list[1].n, 1, "at least one to buy")
+eq(#C.flips({}, home, rules, statsOf).list, 0, "no Blackwater scan: no flip")
+
 print(string.format("%d core assertions passed", count))

@@ -2,13 +2,13 @@
 
 Route: `/stockpile` (slash command of the SeloStockpile addon)
 
-The player who trades auction house goods comes here to know, item by item, when to buy low and when to sell high, across all their characters, priced by TradeSkillMaster. Reference mockup: [2026-12-08-trading-assistant.html](../mockups/2026-12-08-trading-assistant.html).
+The player who trades auction house goods comes here to know, item by item, when to buy low and when to sell high, across all their characters, priced by TradeSkillMaster, and which goods to buy at the neutral Blackwater auction house to resell at home. Reference mockups: [2026-12-08-trading-assistant.html](../mockups/2026-12-08-trading-assistant.html), [2026-12-08-flip-tab.html](../mockups/2026-12-08-flip-tab.html).
 
 ## Window and title
 
 - **FR-01** — `/stockpile` opens the window, and closes it when it is open; the close button and Escape close it, and the window can be dragged.
 - **FR-02** — The title shows « Stockpile », then « Buy low, sell high ».
-- **FR-05** — The Deals and Goods tabs switch the content under the cards; Deals is shown first; the cards are the same on both tabs.
+- **FR-05** — The Deals, Goods and Flip tabs switch the window's content; Deals is shown first; Deals and Goods show the same four cards, Flip shows its own.
 - **FR-38** — The game's addon list shows the addon as « SeloStockpile », and it keeps the stockpile saved under its former name, Stockpile.
 
 ## Prices and signals
@@ -44,7 +44,7 @@ The player who trades auction house goods comes here to know, item by item, when
 - **FR-55** — Goods lines are ordered Sell, then Buy, biggest gain first, then Wait, nearest a signal first, then Set prices, then the items with no price.
 - **FR-20** — Profit if sold is held × price now after the 5% cut, minus held × paid each, green when positive and red when negative.
 - **FR-23** — Pointing at a Goods line or a deal card shows the item's tooltip with the count in the bags, in the bank and on all characters.
-- **FR-24** — The mouse wheel scrolls the Goods lines, or the deal cards, when they do not all fit.
+- **FR-24** — The mouse wheel scrolls the Goods lines, the deal cards, or the flip lines, when they do not all fit.
 - **FR-33** — The Goods footer hints to click a line to set its buy price, sell price and target, to shift-click an item link or drag an item in to track it, to right-click a line to stop tracking it and to point at a line for the detail.
 
 ## Price editor
@@ -67,15 +67,31 @@ The player who trades auction house goods comes here to know, item by item, when
 
 - **FR-34** — Shift-clicking an item link, or dropping an item on the window, while it is open tracks the item; right-clicking a Goods line stops tracking it; a chat line confirms each.
 - **FR-35** — The tracked items, their prices and targets are saved account-wide, shared by every character; an item tracked before prices existed keeps its target and shows « Set prices ».
-- **FR-36** — With nothing tracked, the window shows « Nothing tracked yet » and three steps: track an item, set its prices with Suggest from TSM or by hand, come back for the signals; Check prices is disabled and the footer hints how to track an item.
+- **FR-36** — With nothing tracked, the Deals and Goods tabs show « Nothing tracked yet » and three steps: track an item, set its prices with Suggest from TSM or by hand, come back for the signals; Check prices is disabled and the footer hints how to track an item.
+
+## Flip tab
+
+- **FR-63** — On the Flip tab, at an open auction house, the button reads « Scan Horde » (or « Scan Alliance », the character's faction), or « Scan Blackwater » when the auctioneer is not of the character's faction; the scan reads every item listed there and records its lowest buyout and the quantity listed, with the house and the time; while it runs the button reads « Scanning… N% », disabled, and away from an auction house « Open an auction house », disabled.
+- **FR-64** — Scans are saved account-wide for each realm, the last one of each house, so that one character scans its faction's house and another the Blackwater one; only a whole scan replaces the house's last one: a scan stopped by the auction house closing, not answering or another search keeps it, and a chat line says so; a finished scan writes « Stockpile: {house} auction house scanned, N items. ».
+- **FR-65** — The first card is the character's faction auction house and the second the Blackwater one, each with the age of its last scan (« scanned 25 min ago », « scanned 2 h 10 min ago »), its item count and time; « never scanned » when there is none (« Booty Bay, neutral » under Blackwater's); from 2 hours the age is orange and says prices may have moved; during a scan its card shows the percent of the house's previous item count with a bar and « N of M items », or the count alone with no previous scan.
+- **FR-66** — An item is a flip when its Blackwater lowest buyout is under its target sell price: the lowest buyout at the character's faction house, capped at 20% above TradeSkillMaster's average sale price (region sale average, else market value), so that an overpriced listing at home is never a target.
+- **FR-67** — A flip also passes the rules, so that an item that will not sell is never suggested: at least the minimum sold per day (TradeSkillMaster's region sold per day), and after the 5% cut at least the minimum profit each, in percent of its Blackwater price, and the minimum gold on its line; an item without TradeSkillMaster's sales data is never a flip.
+- **FR-68** — The Rules card holds the minimum sold per day (1 by default), profit each (10%) and gold a line (1g); each is saved account-wide as soon as what is typed reads, the flips follow at once, and a box left with what does not read shows the saved rule again.
+- **FR-69** — How many to buy is the quantity listed at Blackwater, capped at three days of sales and at least 1, marked « all listed » or « 3 days ».
+- **FR-70** — One line per flip, the biggest line profit first: item, Blackwater price × quantity listed, target sell price (« cap » when the cap applies), average sale price, sold per day, profit each after the cut and its percent, how many to buy, and the line's profit.
+- **FR-71** — Clicking a flip line searches the item at the open auction house, except during a scan; pointing at it shows the calculation: the Blackwater and faction lowest buyouts with their quantities, the cap when it applies, the target after the cut, the profit each, and what buying the quantity costs.
+- **FR-72** — The Flips card shows the number of flips, what buying them all costs and the profit expected after the cut, and the Flip tab's badge counts them, hidden when there are none; once both houses are scanned, the line under the table repeats the count, the cost and the expected profit, and counts the items left out: selling under the minimum a day, profit too low, and, when there is no flip, not cheaper at Blackwater.
+- **FR-73** — Until both houses are scanned, the Flip tab says which one to scan (or both) in three steps, the done ones marked « (done) », and the Flips card says to scan both first; with both scanned and no flip, it says no item is cheap enough at Blackwater, to scan it again later or loosen the rules, and the Flips card shows « 0 flips ».
+- **FR-74** — The Flip footer says to click a line to search the item, to buy at Blackwater and post at the faction's auction house, and that scans are shared by all characters; before both houses are scanned it only says what a scan records.
+- **FR-75** — Without TradeSkillMaster, the Flip tab lists no flips and its Flips card shows « — », no prices without TSM; the house cards and the scan still work.
 
 ## Without TradeSkillMaster
 
-- **FR-37** — When TradeSkillMaster is not loaded, a red banner says Stockpile needs it and to enable it then /reload; the cards show « — » and say no prices without TSM, the Goods lines keep their names, prices and targets with « — » for held, price now, gauge, signal, paid and profit, there are no deals, the editor still opens with its suggestion disabled, and the button reads « TSM needed », disabled.
+- **FR-37** — When TradeSkillMaster is not loaded, a red banner says Stockpile needs it and to enable it then /reload; on Deals and Goods the cards show « — » and say no prices without TSM, the Goods lines keep their names, prices and targets with « — » for held, price now, gauge, signal, paid and profit, there are no deals, the editor still opens with its suggestion disabled, and the button reads « TSM needed », disabled.
 
 ## Non-goals
 
-- Scanning the auction house: prices are TradeSkillMaster's.
+- Scanning the auction house for Deals and Goods: their prices are TradeSkillMaster's.
 - Buying automatically: Buy only searches the item.
 - A history of realized profits.
 - Setting the prices of every item at once.

@@ -1,5 +1,5 @@
 local addonName, ns = ...
-local L, Core, Tsm = ns.L, ns.Core, ns.Tsm
+local L, Core, Tsm, Scan = ns.L, ns.Core, ns.Tsm, ns.Scan
 local format, floor, max, min = string.format, math.floor, math.max, math.min
 local money, pct = Core.money, Core.pct
 
@@ -7,9 +7,12 @@ local W, H, ROW_H, ROWS, DEAL_H, DEALS = 1036, 600, 24, 15, 58, 5
 local DIM, ORANGE, GREEN, RED, GREY, GOLD = "|cffa8a8a8", "|cffffb400", "|cff3fe03f", "|cffff4a4a", "|cff808080", "|cffffd100"
 local DASH = GREY .. "—|r"
 local C_BUY, C_SELL, C_SET = { 0.25, 0.88, 0.25 }, { 1, 0.82, 0 }, { 1, 0.71, 0 }
+local C_HOME, C_BW = { 0.54, 0.71, 1 }, { 0.78, 0.61, 0.23 }
+local BLACKWATER = "Blackwater"
 
 local db
-local state = { tab = "deals", offset = 0, list = {}, sum = Core.summary({}), tsm = false }
+-- house: the open auction house's ("Horde", "Alliance" or "Blackwater"), nil when closed; scanned: items read so far.
+local state = { tab = "deals", offset = 0, list = {}, sum = Core.summary({}), tsm = false, flip = Core.flips({}, {}, {}) }
 
 local function signed(value, text) return (value >= 0 and GREEN or RED) .. text .. "|r" end
 local function chat(msg) DEFAULT_CHAT_FRAME:AddMessage(msg) end
@@ -122,19 +125,24 @@ local function newTab(key, label, anchor)
   tabs[key] = b
   return b
 end
-newTab("deals", L.tabDeals, newTab("goods", L.tabGoods))
-local badge = CreateFrame("Frame", nil, tabs.deals)
-badge:SetSize(20, 14)
-badge:SetPoint("LEFT", tabs.deals.label, "RIGHT", 6, 0)
-fill(badge, "BACKGROUND", 1, 0.71, 0):SetAllPoints()
-badge.text = text(badge, "GameFontNormalSmall", "CENTER")
-badge.text:SetPoint("CENTER")
-badge.text:SetTextColor(0, 0, 0)
-badge.text:SetShadowOffset(0, 0)
+newTab("deals", L.tabDeals, newTab("goods", L.tabGoods, newTab("flip", L.tabFlip)))
+local function newBadge(tab)
+  local badge = CreateFrame("Frame", nil, tab)
+  badge:SetSize(20, 14)
+  badge:SetPoint("LEFT", tab.label, "RIGHT", 6, 0)
+  fill(badge, "BACKGROUND", 1, 0.71, 0):SetAllPoints()
+  badge.text = text(badge, "GameFontNormalSmall", "CENTER")
+  badge.text:SetPoint("CENTER")
+  badge.text:SetTextColor(0, 0, 0)
+  badge.text:SetShadowOffset(0, 0)
+  return badge
+end
+local badge, flipBadge = newBadge(tabs.deals), newBadge(tabs.flip)
 
+-- The four cards: Buy now, Sell now, Profit waiting, Stock on Deals and Goods; the two houses, Rules, Flips on Flip.
 local cards = {}
 local CARD_W = (W - 32 - 30) / 4
-for i, label in ipairs({ L.cardBuy, L.cardSell, L.cardProfit, L.cardStock }) do
+for i = 1, 4 do
   local c = CreateFrame("Frame", nil, f)
   c:SetSize(CARD_W, 66)
   c:SetPoint("TOPLEFT", 16 + (i - 1) * (CARD_W + 10), -42)
@@ -146,12 +154,20 @@ for i, label in ipairs({ L.cardBuy, L.cardSell, L.cardProfit, L.cardStock }) do
   c.edge:SetWidth(2)
   c.label = text(c, "GameFontDisableSmall")
   c.label:SetPoint("TOPLEFT", 12, -8)
-  c.label:SetText(label:upper())
   c.value = text(c, "GameFontHighlightLarge")
   c.value:SetPoint("TOPLEFT", c.label, "BOTTOMLEFT", 0, -5)
   c.note = text(c, "GameFontDisableSmall")
   c.note:SetPoint("TOPLEFT", c.value, "BOTTOMLEFT", 0, -5)
   c.note:SetWidth(CARD_W - 20)
+  -- A house's scan in progress, along the card's foot.
+  c.prog = CreateFrame("Frame", nil, c)
+  c.prog:SetSize(CARD_W - 24, 3)
+  c.prog:SetPoint("BOTTOMLEFT", 12, 3)
+  fill(c.prog, "BACKGROUND", 0.165, 0.165, 0.165):SetAllPoints()
+  c.prog.bar = fill(c.prog, "ARTWORK", 1, 0.82, 0)
+  c.prog.bar:SetPoint("TOPLEFT")
+  c.prog.bar:SetPoint("BOTTOMLEFT")
+  c.prog:Hide()
   -- A card lit green (buy) or gold (sell) when it holds deals, grey otherwise.
   c.paint = function(color)
     if color then
@@ -164,6 +180,51 @@ for i, label in ipairs({ L.cardBuy, L.cardSell, L.cardProfit, L.cardStock }) do
   end
   cards[i] = c
 end
+
+-- The Rules card on Flip: each box is saved as soon as what is typed reads, and shows the saved rule when left.
+local rulesPanel = CreateFrame("Frame", nil, cards[3])
+rulesPanel:SetAllPoints()
+local ruleBoxes = {}
+local function ruleText(key)
+  local v = db.flipRules[key]
+  return key == "gold" and Core.moneyText(v) or format("%g", v)
+end
+local function ruleWord(anchor, s, x, y)
+  local fs = text(rulesPanel, "GameFontHighlightSmall")
+  if anchor then fs:SetPoint("LEFT", anchor, "RIGHT", x, 0) else fs:SetPoint("TOPLEFT", 12, y) end
+  fs:SetText(s)
+  return fs
+end
+local function ruleBox(key, anchor, width)
+  local box = CreateFrame("EditBox", nil, rulesPanel, "InputBoxTemplate")
+  box:SetSize(width, 16)
+  box:SetPoint("LEFT", anchor, "RIGHT", 9, 0)
+  box:SetAutoFocus(false)
+  box:SetJustifyH("RIGHT")
+  box:SetFontObject(GameFontHighlightSmall)
+  box:SetScript("OnTextChanged", function(self, user)
+    local v = user and Core.ruleValue(key, self:GetText())
+    if v then
+      db.flipRules[key] = v
+      ns.rulesChanged()
+    end
+  end)
+  box:SetScript("OnEnterPressed", box.ClearFocus)
+  box:SetScript("OnEscapePressed", box.ClearFocus)
+  box:SetScript("OnEditFocusLost", function(self) self:SetText(ruleText(key)) end)
+  ruleBoxes[key] = box
+  return box
+end
+do
+  local sold = ruleWord(nil, L.ruleSold, 0, -24)
+  sold:SetTextColor(0.66, 0.66, 0.66)
+  ruleBox("sold", ruleWord(sold, L.atLeast, 6), 30)
+  local profit = ruleWord(nil, L.ruleProfit, 0, -44)
+  profit:SetTextColor(0.66, 0.66, 0.66)
+  local each = ruleWord(ruleBox("pct", ruleWord(profit, L.atLeast, 6), 26), L.ruleEach, 3)
+  ruleWord(ruleBox("gold", each, 38), L.ruleLine, 3)
+end
+rulesPanel:Hide()
 
 local warn = CreateFrame("Frame", nil, f)
 warn:SetPoint("TOPLEFT", 16, -116)
@@ -275,6 +336,8 @@ fill(strip, "BACKGROUND", 1, 1, 1, 0.03):SetAllPoints()
 local stripText = text(strip, "GameFontHighlightSmall")
 stripText:SetPoint("LEFT", 10, 0)
 stripText:SetWidth(W - 52)
+local stripSkip = text(strip, "GameFontHighlightSmall", "RIGHT")   -- Flip: the items left out, by rule
+stripSkip:SetPoint("RIGHT", -10, 0)
 
 -- Goods tab: every tracked item -----------------------------------------------------
 
@@ -293,13 +356,15 @@ goods:SetSize(W - 32, 20 + ROWS * ROW_H)
 goods:SetPoint("TOPLEFT", content, "TOPLEFT")
 
 -- Lays the columns on a row-like frame: each cell inset 6 px, the item name after the bar and the icon.
-local function layout(frame, cells)
-  for _, col in ipairs(COLS) do
+local function layout(frame, cells, cols)
+  local x = 0
+  for _, col in ipairs(cols) do
     local key, width, justify = col[1], col[2], col[3]
     local inset = key == "item" and 30 or 6
-    cells[key]:SetPoint("LEFT", frame, "LEFT", COLX[key] + inset, 0)
+    cells[key]:SetPoint("LEFT", frame, "LEFT", x + inset, 0)
     cells[key]:SetWidth(width - inset - 6)
     cells[key]:SetJustifyH(justify or "RIGHT")
+    x = x + width
   end
 end
 
@@ -311,7 +376,7 @@ for key, label in pairs(HEADERS) do
   headerCells[key] = text(header, "GameFontDisableSmall")
   headerCells[key]:SetText(label:upper())
 end
-layout(header, headerCells)
+layout(header, headerCells, COLS)
 
 local rows = {}
 for i = 1, ROWS do
@@ -328,7 +393,7 @@ for i = 1, ROWS do
   row.icon:SetPoint("LEFT", 8, 0)
   row.cells = {}
   for key in pairs(HEADERS) do row.cells[key] = text(row, "GameFontHighlight") end
-  layout(row, row.cells)
+  layout(row, row.cells, COLS)
   -- Stock: the count, then the meter at the right of the cell.
   row.cells.stock:SetFontObject(GameFontHighlightSmall)
   row.cells.stock:SetWidth(140 - 12 - 62)
@@ -347,6 +412,47 @@ for i = 1, ROWS do
   row:SetScript("OnEnter", function(self) ns.showTip(self, self.r) end)
   row:SetScript("OnLeave", GameTooltip_Hide)
   rows[i] = row
+end
+
+-- Flip tab: what to buy at Blackwater and resell at home ------------------------------
+
+local FCOLS = { { "item", 230, "LEFT" }, { "bw", 140 }, { "target", 115 }, { "avg", 85 }, { "sold", 75 }, { "each", 95 },
+  { "pct", 55 }, { "n", 110 }, { "total", 95 } }
+local FHEAD = { item = L.colItem, bw = L.colBw, target = L.colTarget, avg = L.colAvg, sold = L.colSold, each = L.colEach,
+  pct = L.colPct, n = L.colN, total = L.colTotal }
+
+local flips = CreateFrame("Frame", nil, f)
+flips:SetSize(W - 32, 20 + ROWS * ROW_H)
+flips:SetPoint("TOPLEFT", content, "TOPLEFT")
+local flipHeader = CreateFrame("Frame", nil, flips)
+flipHeader:SetSize(W - 32, 20)
+flipHeader:SetPoint("TOPLEFT")
+local flipHeaderCells = {}
+for key, label in pairs(FHEAD) do
+  flipHeaderCells[key] = text(flipHeader, "GameFontDisableSmall")
+  flipHeaderCells[key]:SetText(label:upper())
+end
+layout(flipHeader, flipHeaderCells, FCOLS)
+
+local flipRows = {}
+for i = 1, ROWS do
+  local row = CreateFrame("Button", nil, flips)
+  row:SetSize(W - 32, ROW_H)
+  row:SetPoint("TOPLEFT", flipHeader, "BOTTOMLEFT", 0, -(i - 1) * ROW_H)
+  fill(row, "HIGHLIGHT", 1, 1, 1, 0.05):SetAllPoints()
+  local bar = fill(row, "ARTWORK", C_BUY[1], C_BUY[2], C_BUY[3])
+  bar:SetSize(4, 18)
+  bar:SetPoint("LEFT")
+  row.icon = row:CreateTexture(nil, "ARTWORK")
+  row.icon:SetSize(18, 18)
+  row.icon:SetPoint("LEFT", 8, 0)
+  row.cells = {}
+  for key in pairs(FHEAD) do row.cells[key] = text(row, "GameFontHighlight") end
+  layout(row, row.cells, FCOLS)
+  row:SetScript("OnClick", function(self) ns.flipClick(self.r) end)
+  row:SetScript("OnEnter", function(self) ns.flipTip(self, self.r) end)
+  row:SetScript("OnLeave", GameTooltip_Hide)
+  flipRows[i] = row
 end
 
 -- Footer ------------------------------------------------------------------------
@@ -376,6 +482,35 @@ local function compute()
     list[#list + 1] = r
   end
   state.list, state.sum, state.tsm = Core.sortGoods(list), Core.summary(list), tsm
+end
+
+local function houseName(house) return house == BLACKWATER and L.blackwater or house end
+
+-- This realm's scans, by house: { time, count, items }.
+local function scans()
+  local realm = GetRealmName()
+  db.scans[realm] = db.scans[realm] or {}
+  return db.scans[realm]
+end
+
+-- TSM's sales data per item, read once per window opening or scan: bag changes recompute the flips without TSM calls.
+local statsCache = {}
+local function saleStats(id)
+  local s = statsCache[id]
+  if not s then
+    s = { Tsm.saleStats(id) }
+    statsCache[id] = s
+  end
+  return s[1], s[2]
+end
+
+-- Resale is at the logged-in character's faction house; no flip without TSM or without both scans.
+local function computeFlips()
+  local s = scans()
+  local bw, home = s[BLACKWATER], s[UnitFactionGroup("player")]
+  local ready = state.tsm and bw and home
+  state.flip = Core.flips(ready and bw.items or {}, ready and home.items or {}, db.flipRules, saleStats)
+  state.flipReady = ready and true or false
 end
 
 local function deals(kind)
@@ -451,8 +586,16 @@ local function fillRow(row, r)
   c.profit:SetText(r.profit and signed(r.profit, money(r.profit, true)) or DASH)
 end
 
+local DEAL_CARDS = { L.cardBuy, L.cardSell, L.cardProfit, L.cardStock }
+
 local function fillCards(t, tsm, n)
   local buy, sell, profit, stock = cards[1], cards[2], cards[3], cards[4]
+  for i, c in ipairs(cards) do
+    c.label:SetText(DEAL_CARDS[i]:upper())
+    c.value:SetFontObject(GameFontHighlightLarge)
+    c.prog:Hide()
+  end
+  rulesPanel:Hide()
   local idle = (not tsm and L.noPrices) or (n == 0 and L.trackForDeals)
   buy.paint(tsm and t.buys > 0 and C_BUY)
   sell.paint(tsm and t.sells > 0 and C_SELL)
@@ -492,9 +635,118 @@ local function nearText(near)
   return L.almost .. table.concat(parts, DIM .. " · |r")
 end
 
+-- Percent of a scan in progress against the house's previous scan; nil without one.
+local function scanPct(house)
+  local last = scans()[house]
+  if last and last.count > 0 then return min(99, floor((state.scanned or 0) / last.count * 100)) end
+end
+
+local function houseCard(c, house, color, unscanned)
+  local scan = scans()[house]
+  local running = Scan.running() and state.scanning == house
+  local p = running and scanPct(house)
+  c.paint(color)
+  c.label:SetText(format(L.cardHouse, houseName(house)):upper())
+  c.value:SetFontObject(GameFontHighlight)
+  c.prog:SetShown(p and true or false)
+  if running then
+    local n = Core.thousands(state.scanned or 0)
+    c.value:SetText(p and format(L.scanningPct, p) or L.scanningNow)
+    c.note:SetText(p and format(L.scanningOf, n, Core.thousands(scan.count)) or format(L.scanningItems, n))
+    if p then c.prog.bar:SetWidth(max(1, (CARD_W - 24) * p / 100)) end
+  elseif not scan then
+    c.value:SetText(GREY .. L.neverScanned .. "|r")
+    c.note:SetText(unscanned)
+  else
+    local age, old = Core.scanAge(time() - scan.time)
+    c.value:SetText(old and ORANGE .. age .. "|r" or age)
+    local when = date("%Y%m%d", scan.time) == date("%Y%m%d") and format(L.today, date("%H:%M", scan.time))
+      or date("%b %d %H:%M", scan.time)
+    c.note:SetText(format(L.scanNote, Core.thousands(scan.count), when) .. (old and L.mayHaveMoved or ""))
+  end
+end
+
+local function fillFlipCards(tsm)
+  local t, home = state.flip, UnitFactionGroup("player")
+  houseCard(cards[1], home, C_HOME, "")
+  houseCard(cards[2], BLACKWATER, C_BW, L.bwWhere)
+  local rules, fc = cards[3], cards[4]
+  rules.paint(nil)
+  rules.label:SetText(L.cardRules:upper())
+  rules.value:SetText("")
+  rules.note:SetText("")
+  rules.prog:Hide()
+  rulesPanel:Show()
+  for key, box in pairs(ruleBoxes) do
+    if not box:HasFocus() then box:SetText(ruleText(key)) end
+  end
+  fc.label:SetText(L.cardFlips:upper())
+  fc.value:SetFontObject(GameFontHighlightLarge)
+  fc.prog:Hide()
+  fc.paint(state.flipReady and #t.list > 0 and C_BUY)
+  if not tsm then
+    fc.value:SetText(DASH)
+    fc.note:SetText(L.noPrices)
+  elseif not state.flipReady then
+    fc.value:SetText(DASH)
+    fc.note:SetText(L.scanBothNote)
+  elseif #t.list == 0 then
+    fc.value:SetText(L.flipsNone)
+    fc.note:SetText(L.noFlipNote)
+  else
+    fc.value:SetText(GREEN .. format(L.flipsValue, #t.list, money(t.spend)) .. "|r")
+    fc.note:SetText(format(L.flipsNote, GREEN .. money(t.profit, true) .. "|r"))
+  end
+end
+
+local function fillFlipRow(row, r)
+  local c = row.cells
+  row.r = r
+  row.icon:SetTexture(C_Item.GetItemIconByID(r.id))
+  c.item:SetText(itemLabel(r.id))
+  c.bw:SetText(money(r.buy) .. format(L.listedQty, r.listed))
+  c.target:SetText(money(r.target) .. (r.capped and L.capTag or ""))
+  c.avg:SetText(money(r.avg))
+  c.sold:SetText(Core.perDay(r.sold))
+  c.each:SetText(GREEN .. money(r.each, true) .. "|r")
+  c.pct:SetText(GREEN .. pct(r.pct) .. "|r")
+  c.n:SetText(format("%d", r.n) .. (r.all and L.allListed or L.threeDays))
+  c.total:SetText(GREEN .. money(r.total, true) .. "|r")
+end
+
+local function skipText(t)
+  local parts = {}
+  if t.slow > 0 then parts[#parts + 1] = format(L.skipSlow, t.slow, ruleText("sold")) end
+  if t.low > 0 then parts[#parts + 1] = format(L.skipLow, t.low) end
+  if t.dear > 0 and #t.list == 0 then parts[#parts + 1] = format(L.skipDear, Core.thousands(t.dear)) end
+  return #parts > 0 and DIM .. L.skipped .. table.concat(parts, " · ") .. "|r" or ""
+end
+
+-- The empty panel: on Deals and Goods with nothing tracked; on Flip until both houses are scanned, or with no flip.
+local function emptyPanel(onFlip, tsm, n)
+  if not onFlip then
+    emptyTitle:SetText(L.emptyTitle)
+    emptyText:SetText(L.emptyText)
+    return n == 0
+  end
+  if not tsm then return false end
+  if state.flipReady then
+    emptyTitle:SetText(L.noFlipTitle)
+    emptyText:SetText(L.noFlipText)
+    return #state.flip.list == 0
+  end
+  local s, home = scans(), UnitFactionGroup("player")
+  local homeDone, bwDone = s[home] ~= nil, s[BLACKWATER] ~= nil
+  emptyTitle:SetText((homeDone and format(L.flipStart, L.blackwater)) or (bwDone and format(L.flipStart, home))
+    or L.flipStartBoth)
+  emptyText:SetText(format(L.flipSteps, home, homeDone and L.done or "", bwDone and L.done or ""))
+  return true
+end
+
 function ns.render()
   if not db or not f:IsShown() then return end
   local tsm, list, t, onDeals = state.tsm, state.list, state.sum, state.tab == "deals"
+  local onFlip, flip = state.tab == "flip", state.flip
   local n = #list
   for key, b in pairs(tabs) do
     local on = key == state.tab
@@ -505,12 +757,14 @@ function ns.render()
   local count = t.buys + t.sells
   badge:SetShown(tsm and count > 0)
   badge.text:SetText(format("%d", count))
-  fillCards(t, tsm, n)
+  flipBadge:SetShown(#flip.list > 0)
+  flipBadge.text:SetText(format("%d", #flip.list))
+  if onFlip then fillFlipCards(tsm) else fillCards(t, tsm, n) end
 
   warn:SetShown(not tsm)
   content:ClearAllPoints()
   content:SetPoint("TOPLEFT", 16, tsm and -118 or -158)
-  empty:SetShown(n == 0)
+  empty:SetShown(emptyPanel(onFlip, tsm, n))
 
   local buys, sells = deals("buy"), deals("sell")
   local showDeals = onDeals and n > 0
@@ -526,17 +780,41 @@ function ns.render()
       if r then fillDeal(d, r) end
     end
   end
-  strip:SetShown(showDeals and tsm and #t.near > 0)
-  stripText:SetText(nearText(t.near))
+  if onFlip then
+    strip:SetShown(state.flipReady)
+    stripText:SetText(#flip.list > 0 and format(L.sumLine, #flip.list, money(flip.spend), GREEN
+      .. money(flip.profit, true) .. "|r") or L.sumNone)
+    stripSkip:SetText(skipText(flip))
+  else
+    strip:SetShown(showDeals and tsm and #t.near > 0)
+    stripText:SetText(nearText(t.near))
+    stripSkip:SetText("")
+  end
 
-  goods:SetShown(not onDeals and n > 0)
-  if not onDeals then
+  goods:SetShown(state.tab == "goods" and n > 0)
+  if state.tab == "goods" then
     state.offset = max(0, min(state.offset, n - ROWS))
     for i, row in ipairs(rows) do
       local r = list[i + state.offset]
       row:SetShown(r ~= nil)
       if r then fillRow(row, r) end
     end
+  end
+
+  flips:SetShown(onFlip and #flip.list > 0)
+  if onFlip then
+    state.offset = max(0, min(state.offset, #flip.list - ROWS))
+    for i, row in ipairs(flipRows) do
+      local r = flip.list[i + state.offset]
+      row:SetShown(r ~= nil)
+      if r then fillFlipRow(row, r) end
+    end
+    local p = Scan.running() and scanPct(state.scanning)
+    hint:SetText(state.flipReady and L.hintFlip or L.hintScan)
+    checkButton:SetEnabled(state.house ~= nil and not Scan.running())
+    checkButton:SetText((Scan.running() and (p and format(L.scanningButton, p) or L.scanningBusy))
+      or (state.house and format(L.scanAt, houseName(state.house))) or L.openAnyAH)
+    return
   end
 
   hint:SetText((n == 0 and L.hintFirst) or (not tsm and L.hintNoTsm) or (onDeals and L.hintDeals) or L.hintGoods)
@@ -547,6 +825,36 @@ end
 local function refresh()
   if not db or not f:IsShown() then return end
   compute()
+  computeFlips()
+  ns.render()
+end
+
+function ns.rulesChanged()
+  computeFlips()
+  ns.render()
+end
+
+-- Scans the open auction house; only a whole scan replaces the house's last one.
+function ns.scan()
+  local house = state.house
+  if not house or Scan.running() then return end
+  state.scanning, state.scanned = house, 0
+  Scan.start({
+    onProgress = function(n)
+      state.scanned = n
+      ns.render()
+    end,
+    onDone = function(items, n)
+      scans()[house] = { time = time(), count = n, items = items }
+      wipe(statsCache)
+      chat(format(L.scanDone, houseName(house), Core.thousands(n)))
+      refresh()
+    end,
+    onStop = function(reason)
+      chat(format(L.scanStopped, reason))
+      ns.render()
+    end,
+  })
   ns.render()
 end
 
@@ -602,6 +910,26 @@ function ns.act(r)
   if not r then return end
   if r.signal == "buy" then return search(r.entry.id) end
   post(r, r.post)
+end
+
+-- A flip line searches its item at the open auction house; not during a scan, whose results the search would replace.
+function ns.flipClick(r)
+  if r and not Scan.running() then search(r.id) end
+end
+
+function ns.flipTip(owner, r)
+  if not r then return end
+  local function line(k, v) GameTooltip:AddDoubleLine(k, v, 0.66, 0.66, 0.66, 1, 1, 1) end
+  GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
+  GameTooltip:SetText(itemLabel(r.id))
+  line(L.tipBw, money(r.buy) .. format(" × %d", r.listed))
+  line(format(L.tipHome, UnitFactionGroup("player")), money(r.home) .. format(" × %d", r.homeListed))
+  if r.capped then line(L.tipCap, money(r.cap)) end
+  line(L.tipCut, money(r.target * Core.CUT))
+  line(L.tipEach, GREEN .. money(r.each, true) .. " (" .. pct(r.pct) .. ")|r")
+  line(r.all and format(L.tipBuyAll, r.n) or format(L.tipBuyDays, r.n, Core.perDay(r.sold)), money(r.cost))
+  GameTooltip:AddLine(L.tipClick, C_BUY[1], C_BUY[2], C_BUY[3])
+  GameTooltip:Show()
 end
 
 function ns.track(itemID)
@@ -821,9 +1149,20 @@ function ns.clickRow(r, button)
   openEditor(r)
 end
 
-checkButton:SetScript("OnClick", refresh)
-f:SetScript("OnShow", refresh)
-f:SetScript("OnHide", closeEditor)
+checkButton:SetScript("OnClick", function()
+  if state.tab == "flip" then return ns.scan() end
+  refresh()
+end)
+local ageTicker   -- the scans' ages move on while the window is open: no event for that
+f:SetScript("OnShow", function()
+  wipe(statsCache)
+  refresh()
+  ageTicker = C_Timer.NewTicker(60, ns.render)
+end)
+f:SetScript("OnHide", function()
+  closeEditor()
+  if ageTicker then ageTicker:Cancel() end
+end)
 f:SetScript("OnMouseWheel", function(_, delta)
   state.offset = state.offset - delta
   ns.render()
@@ -849,6 +1188,7 @@ events:RegisterEvent("ADDON_LOADED")
 events:RegisterEvent("BAG_UPDATE_DELAYED")
 events:RegisterEvent("GET_ITEM_INFO_RECEIVED")
 events:RegisterEvent("AUCTION_HOUSE_SHOW")
+events:RegisterEvent("AUCTION_HOUSE_CLOSED")
 events:SetScript("OnEvent", function(_, event, arg)
   if event == "ADDON_LOADED" then
     if arg ~= addonName then return end
@@ -856,10 +1196,16 @@ events:SetScript("OnEvent", function(_, event, arg)
     StockpileDB = StockpileDB or {}
     db = StockpileDB
     db.items = db.items or {}
+    db.scans = db.scans or {}
+    db.flipRules = db.flipRules or { sold = 1, pct = 10, gold = 10000 }
   elseif event == "GET_ITEM_INFO_RECEIVED" then
     ns.render()
+  elseif event == "AUCTION_HOUSE_CLOSED" then
+    state.house = nil
+    ns.render()
   elseif event == "AUCTION_HOUSE_SHOW" then
-    if not db or not Tsm.available() then return end
+    state.house = Scan.houseHere()
+    if not db or not Tsm.available() then return ns.render() end
     compute()
     local t = state.sum
     if t.buys + t.sells > 0 then chat(format(L.ahDeals, t.buys, t.sells)) end

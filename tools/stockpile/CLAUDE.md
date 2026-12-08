@@ -14,7 +14,7 @@ commands:
 One folder that WoW loads as is, under the name of its `.toc`, `SeloStockpile` (root `CLAUDE.md`, WoW addon names; formerly `Stockpile`):
 
 - `SeloStockpile.toc`: the manifest (`## Interface`, `## Title: SeloStockpile`, `## OptionalDeps: TradeSkillMaster`, `## SavedVariables: StockpileDB`, then the Lua files in load order). The SavedVariables global keeps its former name on purpose: the settings file carried over from `Stockpile.lua` assigns `StockpileDB`; renaming the global would lose them.
-- `core`: `Locale.lua` (the strings, `ns.L`), `Core.lua` (pure logic: money, prices typed in the editor, signals, rows, order and summary; no frame, no WoW API), `Tsm.lua` (counts and prices read through `TSM_API`).
+- `core`: `Locale.lua` (the strings, `ns.L`), `Core.lua` (pure logic: money, prices typed in the editor, signals, rows, order and summary; no frame, no WoW API), `Tsm.lua` (counts and prices read through `TSM_API`), `Scan.lua` (the Flip tab's auction house scan: a summary browse query read page by page through `C_AuctionHouse`, and which house is open).
 - `ui`: `UI.lua`: the window, its actions (post, auction house search, track and untrack), the events, the `/stockpile` slash command; it calls `core` only.
 
 Dev tooling only, never copied into the game: `package.json`, `package-lock.json`, `check-syntax.mjs`, `test-core.mjs`, `tests/`, `node_modules/`.
@@ -34,7 +34,7 @@ Dev tooling only, never copied into the game: `package.json`, `package-lock.json
 ## Testing
 
 - `build` parses every `.lua` file of this folder as Lua 5.1 (`luaparse`, a local npm dev dependency) and reports `file:line` for each syntax error. It does not run the code and does not check globals.
-- `test` runs `tests/core_test.lua` (plain asserts) on `Locale.lua` and `Core.lua` through `fengari`, a local npm dev dependency. fengari is Lua 5.3, not the client's 5.1: the 5.1 syntax stays gated by `build`, and `Core.lua` keeps to the common subset (Conventions). `Tsm.lua` and `UI.lua` need the game and have no unit test.
+- `test` runs `tests/core_test.lua` (plain asserts) on `Locale.lua` and `Core.lua` through `fengari`, a local npm dev dependency. fengari is Lua 5.3, not the client's 5.1: the 5.1 syntax stays gated by `build`, and `Core.lua` keeps to the common subset (Conventions). `Tsm.lua`, `Scan.lua` and `UI.lua` need the game and have no unit test.
 - **No `lint`:** no `lua`, `luac`, `luacheck` nor `busted` on this machine (checked 2026-12-04). To add them later: Lua 5.1 with LuaRocks, `busted` and `luacheck --std lua51` plus the WoW globals.
 - The check of the window and its actions is manual, in game (Local run).
 

@@ -9,4 +9,5 @@
 Locale.lua
 Core.lua
 Tsm.lua
+Scan.lua
 UI.lua

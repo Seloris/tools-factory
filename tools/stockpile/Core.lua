@@ -17,6 +17,7 @@ local function thousands(n)
   local s = format("%d", n):reverse():gsub("(%d%d%d)", "%1,"):reverse()
   return (s:gsub("^,", ""))
 end
+Core.thousands = thousands
 
 -- Gold only from 1,000 g; else gold and silver; under 1 g, silver and copper.
 function Core.money(copper, signed)
@@ -161,5 +162,89 @@ function Core.summary(rows)
   t.pct = t.profitPaid > 0 and t.profit / t.profitPaid or nil
   table.sort(t.near, function(a, b) return a.near < b.near end)
   for i = #t.near, NEAR_SHOWN + 1, -1 do t.near[i] = nil end
+  return t
+end
+
+-- Flip ------------------------------------------------------------------------
+
+local FLIP_CAP, FLIP_DAYS, SCAN_OLD = 1.2, 3, 2 * 3600   -- target capped at avg sale +20%, buy ~3 days of sales, scan old after 2 h
+
+-- Browse rows of a scan, folded per item: { [itemID] = { lowest buyout each, quantity listed } } and the item count.
+-- shortcut: gear variants fold under their base itemID and the quantity counts listings above the lowest too (a flip's
+-- cost is a lower bound, its profit an upper bound); per-listing prices need a ReplicateItems scan.
+function Core.fold(rows)
+  local items, count = {}, 0
+  for _, row in ipairs(rows) do
+    local key, p, q = row.itemKey, row.minPrice, row.totalQuantity
+    if key and (key.battlePetSpeciesID or 0) == 0 and p and p > 0 and q and q > 0 then   -- every pet shares the cage's id
+      local it = items[key.itemID]
+      if it then
+        it[1], it[2] = min(it[1], p), it[2] + q
+      else
+        items[key.itemID], count = { p, q }, count + 1
+      end
+    end
+  end
+  return items, count
+end
+
+-- "scanned 25 min ago", and whether the scan is old.
+function Core.scanAge(seconds)
+  local L, m = ns.L, floor(seconds / 60)
+  local h, text = floor(m / 60), nil
+  if m < 1 then text = L.ageNow
+  elseif h < 1 then text = format(L.ageMin, m)
+  elseif h < 24 then text = format(L.ageHour, h, m % 60)
+  else text = format(L.ageDay, floor(h / 24)) end
+  return text, seconds >= SCAN_OLD
+end
+
+function Core.perDay(n)
+  if n < 10 then return format("%.1f", floor(n * 10 + 0.5) / 10) end
+  return format("%d", floor(n + 0.5))
+end
+
+-- A rule typed in the Rules card, nil when it does not read: sold per day and percent as numbers, gold as money.
+function Core.ruleValue(key, text)
+  local v
+  if key == "gold" then v = Core.parseMoney(text) else v = tonumber(text) end
+  if v and v >= 0 then return v end
+end
+
+-- bw, home: folded scans; rules: sold (per day), pct (profit each, of the Blackwater price), gold (copper, on the line);
+-- stats(itemID): average sale price and sold per day, nil when unknown.
+-- Every Blackwater item lands in one place: a flip, dear (not cheaper than the target), slow or low (profit too low).
+function Core.flips(bw, home, rules, stats)
+  local t = { list = {}, spend = 0, profit = 0, dear = 0, slow = 0, low = 0 }
+  for id, b in pairs(bw) do
+    local h, buy, listed = home[id], b[1], b[2]
+    if not h or buy >= h[1] then
+      t.dear = t.dear + 1
+    else
+      local avg, sold = stats(id)
+      if not (avg and sold) or sold < rules.sold then
+        t.slow = t.slow + 1
+      else
+        local cap = floor(avg * FLIP_CAP)
+        local target = min(h[1], cap)
+        local each, days = target * CUT - buy, max(1, floor(sold * FLIP_DAYS))
+        local n = min(listed, days)
+        if buy >= target then
+          t.dear = t.dear + 1
+        elseif each * 100 < rules.pct * buy or n * each < rules.gold then
+          t.low = t.low + 1
+        else
+          t.list[#t.list + 1] = { id = id, buy = buy, listed = listed, home = h[1], homeListed = h[2], target = target,
+            capped = cap < h[1], cap = cap, avg = avg, sold = sold, each = each, pct = each / buy, n = n,
+            all = listed <= days, cost = n * buy, total = n * each }
+          t.spend, t.profit = t.spend + n * buy, t.profit + n * each
+        end
+      end
+    end
+  end
+  table.sort(t.list, function(a, b)
+    if a.total ~= b.total then return a.total > b.total end
+    return a.id < b.id
+  end)
   return t
 end

@@ -11,6 +11,13 @@ local function price(source, itemString)
   return ok and value or nil
 end
 
+-- Average sale price (region sale average, else market value) and sold per day, for a flip; nil when unknown.
+function Tsm.saleStats(itemID)
+  local s = "i:" .. itemID
+  local sold = price("DBRegionSoldPerDay * 1000", s)   -- TSM rounds a custom price to a whole number: read it in thousandths
+  return price("DBRegionSaleAvg", s) or price("DBMarket", s), sold and sold / 1000
+end
+
 -- Held sums every character's bags, bank, mail and auctions, plus the warband bank.
 function Tsm.read(itemID)
   local s = "i:" .. itemID

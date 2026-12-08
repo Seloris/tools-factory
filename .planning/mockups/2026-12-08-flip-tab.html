@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>stockpile — onglet Flip, Blackwater vers faction (maquette)</title>
+<meta name="selo:mockup" content="validated">
+<style>
+/* No selo skin for a WoW addon: the platform is the skin. Look copied from the validated
+   2026-12-08-trading-assistant mockup and UI.lua (dark translucent frame, gold title, red buttons). */
+:root {
+  --wow-gold: #ffd100; --wow-white: #ffffff; --wow-grey: #808080; --wow-dim: #a8a8a8;
+  --wow-green: #3fe03f; --wow-red: #ff4a4a; --wow-orange: #ffb400;
+  --coin-g: #ffd100; --coin-s: #c8c8d0; --coin-c: #e8954c;
+  --q-common: #ffffff; --q-uncommon: #1eff00; --q-rare: #0070dd;
+  --wow-bg: rgba(6, 6, 8, .88); --wow-card: rgba(255, 255, 255, .06);
+  --wow-font: "Friz Quadrata TT", "Friz Quadrata", Georgia, "Times New Roman", serif;
+  --wow-font-ui: "Arial Narrow", Arial, sans-serif;
+  --buy: #3fe03f; --buy-bg: rgba(63, 224, 63, .10); --sell: #ffd100; --sell-bg: rgba(255, 209, 0, .10);
+}
+* { box-sizing: border-box; }
+body { margin: 0; padding: 24px; background: #15151a; color: #ddd; font: 14px/1.4 system-ui, sans-serif; min-width: 1120px; }
+h1 { font-size: 18px; margin: 0 0 4px; }
+.intro { margin: 0 0 24px; color: #aaa; max-width: 1036px; }
+section.plate { margin: 0 0 36px; }
+section.plate > h2 { font-size: 14px; font-weight: 600; margin: 0 0 4px; color: #eee; }
+section.plate > p { margin: 0 0 10px; color: #999; font-size: 13px; max-width: 1036px; }
+.scene { padding: 24px; border-radius: 4px; display: inline-block;
+  background: radial-gradient(ellipse at 25% 30%, #4a3b26 0%, #2a2218 45%, #14110c 100%); }
+
+/* --- Window (as UI.lua) --- */
+.sp { width: 1036px; height: 600px; position: relative; display: flex; flex-direction: column;
+  background: var(--wow-bg); border: 1px solid #3c3c3c; box-shadow: 0 0 0 1px #000, 0 6px 18px rgba(0,0,0,.75);
+  font: 12px/1.2 var(--wow-font); color: var(--wow-white); text-shadow: 1px 1px 0 #000; }
+.sp-head { height: 36px; display: flex; align-items: center; padding: 0 8px 0 16px; gap: 8px; }
+.sp-name { color: var(--wow-gold); font-size: 16px; }
+.sp-sub { color: #e8e8e8; font-size: 16px; }
+.sp-tabs { margin-left: auto; display: flex; gap: 8px; margin-right: 12px; }
+.sp-tab { width: 104px; height: 26px; display: flex; align-items: center; justify-content: center; color: var(--wow-dim);
+  background: rgba(255,255,255,.07); border: 1px solid #2c2c2c; }
+.sp-tab.on { color: var(--wow-white); background: rgba(255,255,255,.14); border-bottom: 2px solid var(--wow-gold); }
+.sp-tab .n { display: inline-block; min-width: 16px; margin-left: 6px; padding: 0 4px; border-radius: 8px; font-size: 10px; line-height: 14px; background: var(--wow-orange); color: #000; text-shadow: none; }
+.sp-close { width: 22px; height: 22px; border-radius: 3px; border: 1px solid #c79c3a; background: linear-gradient(#b8301e, #6e1208);
+  color: #f5e2b0; font: bold 14px/20px var(--wow-font-ui); text-align: center; }
+
+.sp-cards { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; padding: 0 16px; }
+.sp-card { height: 66px; padding: 8px 12px; background: var(--wow-card); border-left: 2px solid #4a4a4a; }
+.sp-card.buy { border-left-color: var(--buy); background: var(--buy-bg); }
+.sp-card .lbl { font-size: 9.5px; letter-spacing: .4px; color: var(--wow-dim); text-transform: uppercase; }
+.sp-card .val { font-size: 17px; margin: 3px 0 2px; }
+.sp-card .val.buy { color: var(--buy); }
+.sp-card .note { font-size: 10px; color: var(--wow-dim); }
+
+table.sp-t { width: calc(100% - 32px); margin: 10px 16px 0; border-collapse: collapse; }
+.sp-t th { font: 9.5px var(--wow-font); letter-spacing: .4px; color: var(--wow-dim); text-transform: uppercase; text-align: right; padding: 6px 6px; font-weight: normal; }
+.sp-t th.l, .sp-t td.l { text-align: left; } .sp-t th.c, .sp-t td.c { text-align: center; }
+.sp-t td { height: 26px; padding: 0 6px; text-align: right; white-space: nowrap; }
+.sp-t tr.row:hover td { background: rgba(255,255,255,.05); }
+.sp-t td.item { padding-left: 0; }
+.sp-t .bar { display: inline-block; width: 4px; height: 18px; vertical-align: middle; margin-right: 4px; }
+.sp-t tr.sig-flip .bar { background: var(--buy); }
+.sp-t tr.sel td { background: rgba(255, 209, 0, .08); }
+.ic { display: inline-block; width: 18px; height: 18px; vertical-align: middle; margin-right: 6px; border: 1px solid #000; box-shadow: inset 0 0 0 1px rgba(255,255,255,.18); }
+.ic.herb { background: linear-gradient(135deg, #b7d6ff, #3d63a8); }
+.ic.fire { background: radial-gradient(circle at 50% 60%, #ffe066, #e2401a 55%, #4a0c04); }
+.ic.potb { background: radial-gradient(circle at 50% 60%, #7ab8ff, #1d3e8a); }
+.ic.crystal { background: linear-gradient(135deg, #fff7a8, #e0b020 60%, #6a4a00); }
+.ic.lotus { background: linear-gradient(135deg, #c8e8ff, #3a5a8a 60%, #10203a); }
+.ic.cloth { background: linear-gradient(135deg, #e8d8ff, #6a4a9a 60%, #241438); }
+.q1 { color: var(--q-common); } .q2 { color: var(--q-uncommon); }
+.cg { color: var(--coin-g); font-style: normal; } .cs { color: var(--coin-s); font-style: normal; } .cc { color: var(--coin-c); font-style: normal; }
+.up { color: var(--wow-green); } .down { color: var(--wow-red); }
+.dim { color: var(--wow-dim); } .na { color: var(--wow-grey); }
+
+.sp-spacer { flex: 1; }
+.sp-foot { display: flex; align-items: center; gap: 14px; padding: 6px 16px 10px; border-top: 1px solid #333; }
+.sp-hint { flex: 1; font-size: 10px; color: #bdbdbd; line-height: 1.25; }
+.btn { height: 24px; display: flex; align-items: center; justify-content: center; border-radius: 3px; font-size: 12px; }
+.btn.red { width: 176px; color: var(--wow-gold); border: 1px solid #c79c3a; background: linear-gradient(#a3160a, #5a0802); }
+.btn.off { width: 176px; color: var(--wow-grey); border: 1px solid #5a5a5a; background: linear-gradient(#3a3a3a, #222); }
+
+.sp-msg { margin: 26px auto 0; width: 600px; text-align: center; color: #d8d8d8; font-size: 13px; line-height: 1.5; padding: 18px; border: 1px dashed #444; background: rgba(255,255,255,.03); }
+.sp-msg .t { color: var(--wow-gold); font-size: 15px; display: block; margin-bottom: 6px; }
+
+/* --- Flip additions --- */
+.sp-card.side { border-left-color: #8ab4ff; background: rgba(138, 180, 255, .08); }
+.sp-card.side.bw { border-left-color: #c79c3a; background: rgba(199, 156, 58, .10); }
+.sp-card .val.side { font-size: 14px; margin: 4px 0 3px; }
+.sp-card .old { color: var(--wow-orange); }
+.sp-card.rules { padding-top: 6px; }
+.sp-card.rules .rl { display: flex; align-items: center; gap: 5px; font-size: 10.5px; color: #cfcfcf; margin-top: 3px; }
+.sp-card.rules .rl .k { color: var(--wow-dim); width: 78px; }
+.in { display: inline-block; min-width: 34px; border: 1px solid #777; background: rgba(0,0,0,.6); padding: 0 5px; line-height: 14px; text-align: right; font-size: 11px; color: var(--wow-white); }
+.in.on { border-color: var(--wow-gold); }
+.in.on::after { content: "|"; color: var(--wow-gold); margin-left: 1px; }
+.prog { position: relative; height: 4px; margin: 3px 0 3px; background: #2a2a2a; border: 1px solid #000; }
+.prog i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--wow-gold); }
+.sp-t td .sub { font-size: 10px; color: var(--wow-dim); margin-left: 4px; }
+.sp-t td .cap { font-size: 9.5px; color: var(--wow-orange); margin-left: 4px; }
+.flip-sum { margin: 6px 16px 0; padding: 6px 10px 0; font-size: 11px; color: #cfcfcf; border-top: 1px solid #333; display: flex; gap: 18px; }
+.flip-sum .k { color: var(--wow-dim); }
+.flip-sum .skip { margin-left: auto; color: var(--wow-dim); font-size: 10.5px; }
+.tip { position: absolute; width: 270px; padding: 8px 10px; background: rgba(10,10,14,.97); border: 1px solid #5a5a6a; box-shadow: 0 0 0 1px #000; font-size: 11px; line-height: 1.5; }
+.tip .t { font-size: 13px; display: block; margin-bottom: 3px; }
+.tip .r { display: flex; justify-content: space-between; color: #cfcfcf; }
+.tip .r .k { color: var(--wow-dim); }
+.tip .hint { color: var(--buy); margin-top: 4px; display: block; }
+</style>
+</head>
+<body>
+<h1>stockpile — onglet Flip : acheter à Blackwater, revendre à l'hôtel des ventes de faction</h1>
+<p class="intro">Un troisième onglet, <b>Flip</b>, à droite de Deals et Goods. Les prix ne viennent pas de TSM mais des scans que la personne lance elle-même (bouton Scan, à n'importe quel hôtel des ventes) : par objet, l'enchère minimale et la quantité en vente, marquées de la maison (faction ou Blackwater, selon l'endroit de l'encanteur) et de l'heure. Scans communs à tout le compte : on scanne la Horde avec un perso, on se reconnecte sur un autre à Booty Bay et on scanne Blackwater. TSM sert seulement de garde-fou : prix de vente moyen (DBRegionSaleAvg, sinon DBMarket) et ventes par jour (DBRegionSoldPerDay). Sur cet onglet, les quatre cartes du haut deviennent : les deux scans, les règles, le résumé. Fenêtre fixe 1036 × 600 px, textes de l'addon en anglais, icônes d'objets en pastilles colorées.</p>
+
+<!-- ============ 1. FLIPS ============ -->
+<section class="plate">
+  <h2>1. Onglet Flip, les deux maisons scannées : les flips, le meilleur en premier</h2>
+  <p>On est à Booty Bay devant l'encanteur Blackwater (le bouton dit « Scan Blackwater »). Un objet est un flip si son prix Blackwater est sous le prix de revente visé : l'enchère minimale de la faction, plafonnée à 120 % du prix de vente moyen (étiquette orange « cap » quand le plafond s'applique, comme pour Arcane Crystal). Il doit aussi passer les règles, modifiables dans la carte Rules : ventes par jour minimales, bénéfice minimum après la commission de 5 % de la faction (10 % par unité, 1 or sur la ligne, soit la quantité à acheter). Quantité à acheter : plafonnée par ce qui est en vente à Blackwater (« all listed ») et par environ 3 jours de ventes (« 3 days »). Tri par bénéfice total décroissant. Clic sur une ligne : recherche l'objet à l'hôtel des ventes ouvert. Survol : info-bulle avec le détail du calcul. La pastille de l'onglet compte les flips.</p>
+  <div class="scene">
+  <div class="sp">
+    <div class="sp-head">
+      <span class="sp-name">Stockpile</span><span class="sp-sub">Buy low, sell high</span>
+      <div class="sp-tabs"><span class="sp-tab">Deals<span class="n">5</span></span><span class="sp-tab">Goods</span><span class="sp-tab on">Flip<span class="n">5</span></span></div>
+      <span class="sp-close">×</span>
+    </div>
+    <div class="sp-cards">
+      <div class="sp-card side"><div class="lbl">Horde auction house</div><div class="val side">scanned 25 min ago</div><div class="note">3,812 items · today 11:58</div></div>
+      <div class="sp-card side bw"><div class="lbl">Blackwater auction house</div><div class="val side">scanned 3 min ago</div><div class="note">1,406 items · today 12:20</div></div>
+      <div class="sp-card rules"><div class="lbl">Rules</div>
+        <div class="rl"><span class="k">Sold per day</span>at least <span class="in">1</span></div>
+        <div class="rl"><span class="k">Profit</span>at least <span class="in">10</span>% each, <span class="in">1g</span> a line</div>
+      </div>
+      <div class="sp-card buy"><div class="lbl">Flips</div><div class="val buy">5 flips · 228<i class="cg">g</i> 10<i class="cs">s</i></div><div class="note"><span class="up">+115g 32s</span> expected after the 5% cut</div></div>
+    </div>
+    <table class="sp-t">
+      <tr><th class="l" style="padding-left:30px">Item</th><th>Blackwater</th><th>Target sell</th><th>Avg sale</th><th>Sold / day</th><th>Profit each</th><th>%</th><th>Buy</th><th>Profit</th></tr>
+      <tr class="row sig-flip"><td class="l item"><span class="bar"></span><span class="ic lotus"></span><span class="q1">Black Lotus</span></td><td>12<i class="cg">g</i> 40<i class="cs">s</i><span class="sub">× 6</span></td><td>19<i class="cg">g</i> 80<i class="cs">s</i></td><td>17<i class="cg">g</i> 10<i class="cs">s</i></td><td>4.2</td><td class="up">+6<i class="cg">g</i> 41<i class="cs">s</i></td><td class="up">+52%</td><td>6<span class="sub">all listed</span></td><td class="up">+38<i class="cg">g</i> 46<i class="cs">s</i></td></tr>
+      <tr class="row sig-flip sel"><td class="l item"><span class="bar"></span><span class="ic crystal"></span><span class="q1">Arcane Crystal</span></td><td>9<i class="cg">g</i> 75<i class="cs">s</i><span class="sub">× 14</span></td><td>15<i class="cg">g</i> 12<i class="cs">s</i><span class="cap">cap</span></td><td>12<i class="cg">g</i> 60<i class="cs">s</i></td><td>2.1</td><td class="up">+4<i class="cg">g</i> 61<i class="cs">s</i></td><td class="up">+47%</td><td>6<span class="sub">3 days</span></td><td class="up">+27<i class="cg">g</i> 66<i class="cs">s</i></td></tr>
+      <tr class="row sig-flip"><td class="l item"><span class="bar"></span><span class="ic potb"></span><span class="q1">Major Mana Potion</span></td><td>82<i class="cs">s</i><span class="sub">× 40</span></td><td>1<i class="cg">g</i> 52<i class="cs">s</i></td><td>1<i class="cg">g</i> 38<i class="cs">s</i></td><td>18</td><td class="up">+62<i class="cs">s</i> 40<i class="cc">c</i></td><td class="up">+76%</td><td>40<span class="sub">all listed</span></td><td class="up">+24<i class="cg">g</i> 96<i class="cs">s</i></td></tr>
+      <tr class="row sig-flip"><td class="l item"><span class="bar"></span><span class="ic herb"></span><span class="q1">Dreamfoil</span></td><td>21<i class="cs">s</i><span class="sub">× 200</span></td><td>30<i class="cs">s</i></td><td>29<i class="cs">s</i></td><td>60</td><td class="up">+7<i class="cs">s</i> 50<i class="cc">c</i></td><td class="up">+36%</td><td>180<span class="sub">3 days</span></td><td class="up">+13<i class="cg">g</i> 50<i class="cs">s</i></td></tr>
+      <tr class="row sig-flip"><td class="l item"><span class="bar"></span><span class="ic fire"></span><span class="q1">Elemental Fire</span></td><td>41<i class="cs">s</i><span class="sub">× 60</span></td><td>62<i class="cs">s</i></td><td>58<i class="cs">s</i></td><td>35</td><td class="up">+17<i class="cs">s</i> 90<i class="cc">c</i></td><td class="up">+44%</td><td>60<span class="sub">all listed</span></td><td class="up">+10<i class="cg">g</i> 74<i class="cs">s</i></td></tr>
+    </table>
+    <div class="tip" style="left:300px; top:232px">
+      <span class="t q1">Arcane Crystal</span>
+      <div class="r"><span class="k">Blackwater lowest</span><span>9g 75s × 14</span></div>
+      <div class="r"><span class="k">Horde lowest</span><span>16g 50s × 9</span></div>
+      <div class="r"><span class="k">Cap: avg sale +20%</span><span>15g 12s</span></div>
+      <div class="r"><span class="k">After the 5% cut</span><span>14g 36s</span></div>
+      <div class="r"><span class="k">Profit each</span><span class="up">+4g 61s (+47%)</span></div>
+      <div class="r"><span class="k">Buy 6 (3 days at 2.1 / day)</span><span>58g 50s</span></div>
+      <span class="hint">Click: search it at this auction house.</span>
+    </div>
+    <div class="sp-spacer"></div>
+    <div class="flip-sum"><span><span class="k">Flips:</span> 5</span><span><span class="k">To spend:</span> 228<i class="cg">g</i> 10<i class="cs">s</i></span><span><span class="k">Expected profit:</span> <span class="up">+115<i class="cg">g</i> 32<i class="cs">s</i></span></span><span class="skip">Skipped: 7 sell under 1 a day · 4 profit too low</span></div>
+    <div class="sp-foot">
+      <div class="sp-hint">Click a line to search the item at this auction house. Buy at Blackwater, post at your faction's auction house.<br>Scan records the lowest buyout of every item here; scans are shared by all your characters.</div>
+      <span class="btn red">Scan Blackwater</span>
+    </div>
+  </div>
+  </div>
+</section>
+
+<!-- ============ 2. SCANNING ============ -->
+<section class="plate">
+  <h2>2. Scan en cours, à l'hôtel des ventes de la Horde</h2>
+  <p>Même onglet, cette fois devant l'encanteur de la Horde (Orgrimmar) : le bouton dit « Scan Horde », puis pendant le scan « Scanning… 62% », grisé. La carte Horde montre la progression ; la table garde les flips du scan précédent jusqu'à la fin, puis se recalcule. La carte Blackwater, scannée il y a 2 h par un autre personnage, passe en orange : scan ancien, les prix ont pu bouger. Dans Rules, le minimum en or par ligne est en cours de saisie (15g) : Dreamfoil et Elemental Fire sortent de la liste aussitôt.</p>
+  <div class="scene">
+  <div class="sp">
+    <div class="sp-head">
+      <span class="sp-name">Stockpile</span><span class="sp-sub">Buy low, sell high</span>
+      <div class="sp-tabs"><span class="sp-tab">Deals<span class="n">5</span></span><span class="sp-tab">Goods</span><span class="sp-tab on">Flip<span class="n">3</span></span></div>
+      <span class="sp-close">×</span>
+    </div>
+    <div class="sp-cards">
+      <div class="sp-card side"><div class="lbl">Horde auction house</div><div class="val side">scanning… 62%</div><div class="prog"><i style="width:62%"></i></div><div class="note">2,364 of 3,812 items</div></div>
+      <div class="sp-card side bw"><div class="lbl">Blackwater auction house</div><div class="val side old">scanned 2 h 10 min ago</div><div class="note">1,406 items · today 10:12 · <span class="old">prices may have moved</span></div></div>
+      <div class="sp-card rules"><div class="lbl">Rules</div>
+        <div class="rl"><span class="k">Sold per day</span>at least <span class="in">1</span></div>
+        <div class="rl"><span class="k">Profit</span>at least <span class="in">10</span>% each, <span class="in on">15g</span> a line</div>
+      </div>
+      <div class="sp-card buy"><div class="lbl">Flips</div><div class="val buy">3 flips · 165<i class="cg">g</i> 70<i class="cs">s</i></div><div class="note"><span class="up">+91g 08s</span> expected after the 5% cut</div></div>
+    </div>
+    <table class="sp-t">
+      <tr><th class="l" style="padding-left:30px">Item</th><th>Blackwater</th><th>Target sell</th><th>Avg sale</th><th>Sold / day</th><th>Profit each</th><th>%</th><th>Buy</th><th>Profit</th></tr>
+      <tr class="row sig-flip"><td class="l item"><span class="bar"></span><span class="ic lotus"></span><span class="q1">Black Lotus</span></td><td>12<i class="cg">g</i> 40<i class="cs">s</i><span class="sub">× 6</span></td><td>19<i class="cg">g</i> 80<i class="cs">s</i></td><td>17<i class="cg">g</i> 10<i class="cs">s</i></td><td>4.2</td><td class="up">+6<i class="cg">g</i> 41<i class="cs">s</i></td><td class="up">+52%</td><td>6<span class="sub">all listed</span></td><td class="up">+38<i class="cg">g</i> 46<i class="cs">s</i></td></tr>
+      <tr class="row sig-flip"><td class="l item"><span class="bar"></span><span class="ic crystal"></span><span class="q1">Arcane Crystal</span></td><td>9<i class="cg">g</i> 75<i class="cs">s</i><span class="sub">× 14</span></td><td>15<i class="cg">g</i> 12<i class="cs">s</i><span class="cap">cap</span></td><td>12<i class="cg">g</i> 60<i class="cs">s</i></td><td>2.1</td><td class="up">+4<i class="cg">g</i> 61<i class="cs">s</i></td><td class="up">+47%</td><td>6<span class="sub">3 days</span></td><td class="up">+27<i class="cg">g</i> 66<i class="cs">s</i></td></tr>
+      <tr class="row sig-flip"><td class="l item"><span class="bar"></span><span class="ic potb"></span><span class="q1">Major Mana Potion</span></td><td>82<i class="cs">s</i><span class="sub">× 40</span></td><td>1<i class="cg">g</i> 52<i class="cs">s</i></td><td>1<i class="cg">g</i> 38<i class="cs">s</i></td><td>18</td><td class="up">+62<i class="cs">s</i> 40<i class="cc">c</i></td><td class="up">+76%</td><td>40<span class="sub">all listed</span></td><td class="up">+24<i class="cg">g</i> 96<i class="cs">s</i></td></tr>
+    </table>
+    <div class="sp-spacer"></div>
+    <div class="flip-sum"><span><span class="k">Flips:</span> 3</span><span><span class="k">To spend:</span> 165<i class="cg">g</i> 70<i class="cs">s</i></span><span><span class="k">Expected profit:</span> <span class="up">+91<i class="cg">g</i> 08<i class="cs">s</i></span></span><span class="skip">Skipped: 7 sell under 1 a day · 6 profit too low</span></div>
+    <div class="sp-foot">
+      <div class="sp-hint">Click a line to search the item at this auction house. Buy at Blackwater, post at your faction's auction house.<br>Scan records the lowest buyout of every item here; scans are shared by all your characters.</div>
+      <span class="btn off">Scanning… 62%</span>
+    </div>
+  </div>
+  </div>
+</section>
+
+<!-- ============ 3. ONE SIDE MISSING ============ -->
+<section class="plate">
+  <h2>3. Premier usage : une seule maison scannée</h2>
+  <p>La Horde a été scannée, Blackwater jamais. Pas de table : le message explique la méthode en trois étapes. Hors de tout hôtel des ventes, le bouton est grisé et dit « Open an auction house ». Pas de pastille sur l'onglet.</p>
+  <div class="scene">
+  <div class="sp">
+    <div class="sp-head">
+      <span class="sp-name">Stockpile</span><span class="sp-sub">Buy low, sell high</span>
+      <div class="sp-tabs"><span class="sp-tab">Deals<span class="n">5</span></span><span class="sp-tab">Goods</span><span class="sp-tab on">Flip</span></div>
+      <span class="sp-close">×</span>
+    </div>
+    <div class="sp-cards">
+      <div class="sp-card side"><div class="lbl">Horde auction house</div><div class="val side">scanned 8 min ago</div><div class="note">3,812 items · today 12:12</div></div>
+      <div class="sp-card side bw"><div class="lbl">Blackwater auction house</div><div class="val side na">never scanned</div><div class="note">Booty Bay, neutral</div></div>
+      <div class="sp-card rules"><div class="lbl">Rules</div>
+        <div class="rl"><span class="k">Sold per day</span>at least <span class="in">1</span></div>
+        <div class="rl"><span class="k">Profit</span>at least <span class="in">10</span>% each, <span class="in">1g</span> a line</div>
+      </div>
+      <div class="sp-card"><div class="lbl">Flips</div><div class="val na">—</div><div class="note">scan both auction houses first</div></div>
+    </div>
+    <div class="sp-msg"><span class="t">Scan Blackwater to find flips</span>
+      1. At your faction's auction house, click <b>Scan Horde</b> (done).<br>
+      2. At the Blackwater auction house in Booty Bay, with any character, click <b>Scan Blackwater</b>.<br>
+      3. Come back here: Stockpile lists what to buy at Blackwater and sell at home.</div>
+    <div class="sp-spacer"></div>
+    <div class="sp-foot">
+      <div class="sp-hint">Scan records the lowest buyout of every item at the auction house you stand at; scans are shared by all your characters.</div>
+      <span class="btn off">Open an auction house</span>
+    </div>
+  </div>
+  </div>
+</section>
+
+<!-- ============ 4. NO FLIP ============ -->
+<section class="plate">
+  <h2>4. Les deux maisons scannées, aucun flip</h2>
+  <p>Rien ne passe les règles. La table vide dit pourquoi et ce qu'on peut faire ; la ligne de résumé compte quand même les objets écartés, par règle, pour savoir si les règles sont trop strictes. Ici on est à l'hôtel des ventes de la Horde : le bouton dit « Scan Horde ».</p>
+  <div class="scene">
+  <div class="sp">
+    <div class="sp-head">
+      <span class="sp-name">Stockpile</span><span class="sp-sub">Buy low, sell high</span>
+      <div class="sp-tabs"><span class="sp-tab">Deals<span class="n">5</span></span><span class="sp-tab">Goods</span><span class="sp-tab on">Flip</span></div>
+      <span class="sp-close">×</span>
+    </div>
+    <div class="sp-cards">
+      <div class="sp-card side"><div class="lbl">Horde auction house</div><div class="val side">scanned 1 min ago</div><div class="note">3,790 items · today 12:19</div></div>
+      <div class="sp-card side bw"><div class="lbl">Blackwater auction house</div><div class="val side">scanned 14 min ago</div><div class="note">1,392 items · today 12:06</div></div>
+      <div class="sp-card rules"><div class="lbl">Rules</div>
+        <div class="rl"><span class="k">Sold per day</span>at least <span class="in">1</span></div>
+        <div class="rl"><span class="k">Profit</span>at least <span class="in">10</span>% each, <span class="in">1g</span> a line</div>
+      </div>
+      <div class="sp-card"><div class="lbl">Flips</div><div class="val">0 flips</div><div class="note">nothing cheaper at Blackwater today</div></div>
+    </div>
+    <div class="sp-msg"><span class="t">No flip right now</span>
+      No item is cheap enough at Blackwater to resell here with your rules.<br>
+      Blackwater prices move fast: scan it again later, or loosen the rules above.</div>
+    <div class="sp-spacer"></div>
+    <div class="flip-sum"><span><span class="k">Flips:</span> 0</span><span class="skip">Skipped: 9 sell under 1 a day · 12 profit too low · 1,371 not cheaper at Blackwater</span></div>
+    <div class="sp-foot">
+      <div class="sp-hint">Click a line to search the item at this auction house. Buy at Blackwater, post at your faction's auction house.<br>Scan records the lowest buyout of every item here; scans are shared by all your characters.</div>
+      <span class="btn red">Scan Horde</span>
+    </div>
+  </div>
+  </div>
+</section>
+</body>
+</html>
