@@ -66,5 +66,5 @@ The code uses identifiers in English, each mapped to a business term. Use the id
 
 No app-wide server and no shared dependency: each tool runs on its own, as its `CLAUDE.md`'s `## Local run` says.
 
-- **wow-volume:** no server; linked or copied into the game's `_retail_/Interface/AddOns/` folder and reloaded in game (`/reload`).
-- **stockpile:** no server; linked into the game's `_retail_/Interface/AddOns/Stockpile/` folder with TradeSkillMaster enabled, reloaded in game (`/reload`), opened with `/stockpile`.
+- **WoW addons** (every `tools/*/` folder holding a `.toc` file, such as wow-volume): no server; `node scripts/deploy-addons.mjs` copies each one into the game's AddOns folder under its `.toc`'s base name (a mirror copy of the files the game loads: no markdown, tests, specs, dot files nor Node tooling; other addons untouched), then `/reload` in game. Target: `C:/Program Files (x86)/World of Warcraft/_forever_/Interface/AddOns` (the WoW Forever client), or the `WOW_ADDONS_DIR` environment variable. It runs on its own after each change of `main` in this base checkout (a landing, a commit, a merge or a rebase; never in a worktree, a failure only warns) once the versioned hooks are on, a one-time command in this checkout: `git config core.hooksPath .githooks`. It copies the files on disk, so another session's uncommitted edit of an addon goes along. Self-check: `node --test scripts/`.
+- **stockpile:** TradeSkillMaster enabled in game; `/stockpile` opens its window.

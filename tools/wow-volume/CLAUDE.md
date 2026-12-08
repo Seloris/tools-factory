@@ -38,4 +38,4 @@ Dev tooling only, never copied into the game: `package.json`, `package-lock.json
 
 ## Local run
 
-No server, no port. To try it, the folder must sit in the game's addon folder under the name of its `.toc`: `World of Warcraft/_retail_/Interface/AddOns/{AddonName}/` (copy the addon files, or link the folder: `mklink /J "{WoW}\_retail_\Interface\AddOns\{AddonName}" "{repo}\tools\wow-volume"`; the dev tooling files are ignored by the game). Then `/reload` in game after each change; `/console scriptErrors 1` shows Lua errors.
+No server, no port. The repository's `scripts/deploy-addons.mjs` copies this folder into the game as `{AddOns}/WowVolume/`, without the dev tooling (root `CLAUDE.md`, Local development): on its own after each change of `main` in the base checkout, or by hand with `node scripts/deploy-addons.mjs` from the repository root (a worktree's copy included). Then `/reload` in game; `/console scriptErrors 1` shows Lua errors.

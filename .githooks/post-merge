@@ -1,0 +1,4 @@
+#!/bin/sh
+# $1 = 1 for merge --squash (a selo landing): its commit's post-commit deploys.
+[ "$1" = 1 ] && exit 0
+exec "$(dirname "$0")/post-commit"

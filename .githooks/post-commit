@@ -1,0 +1,8 @@
+#!/bin/sh
+# Deploys the WoW addons when main changes in the base checkout (CLAUDE.md, Local development): a selo landing
+# (merge --squash then commit) and a cherry-pick fire post-commit, a merge or fast-forward post-merge, a rebase
+# post-rewrite; those two call this file. Never in a worktree, never fails the git command.
+[ "$(git branch --show-current)" = main ] || exit 0
+[ "$(git rev-parse --absolute-git-dir)" = "$(git rev-parse --path-format=absolute --git-common-dir)" ] || exit 0
+node "$(git rev-parse --show-toplevel)/scripts/deploy-addons.mjs" || echo "warning: WoW addons not deployed (see above)" >&2
+exit 0

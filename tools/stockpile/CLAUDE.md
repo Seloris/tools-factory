@@ -40,4 +40,4 @@ Dev tooling only, never copied into the game: `package.json`, `package-lock.json
 
 ## Local run
 
-No server, no port. The folder must sit in the game's addon folder under the name of its `.toc`: `World of Warcraft/_retail_/Interface/AddOns/Stockpile/` (link it: `mklink /J "{WoW}\_retail_\Interface\AddOns\Stockpile" "{repo}\tools\stockpile"`; the dev tooling files are ignored by the game). TradeSkillMaster must be enabled. Then `/reload` in game after each change, `/stockpile` to open the window; `/console scriptErrors 1` shows Lua errors.
+No server, no port. The repository's `scripts/deploy-addons.mjs` copies this folder into the game as `{AddOns}/Stockpile/`, without the dev tooling (root `CLAUDE.md`, Local development): on its own after each change of `main` in the base checkout, or by hand with `node scripts/deploy-addons.mjs` from the repository root (a worktree's copy included). TradeSkillMaster must be enabled. Then `/reload` in game after each change, `/stockpile` to open the window; `/console scriptErrors 1` shows Lua errors.
