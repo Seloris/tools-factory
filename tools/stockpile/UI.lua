@@ -27,7 +27,7 @@ local function dayKey(days) return date("%Y-%m-%d", time() + days * 86400) end
 
 -- Window -------------------------------------------------------------------
 
-local f = CreateFrame("Frame", "StockpileFrame", UIParent, "BackdropTemplate")
+local f = CreateFrame("Frame", "SeloStockpileFrame", UIParent, "BackdropTemplate")
 f:SetSize(W, H)
 f:SetPoint("CENTER")
 f:SetFrameStrata("HIGH")
@@ -42,7 +42,7 @@ f:RegisterForDrag("LeftButton")
 f:SetScript("OnDragStart", f.StartMoving)
 f:SetScript("OnDragStop", f.StopMovingOrSizing)
 f:Hide()
-tinsert(UISpecialFrames, "StockpileFrame")
+tinsert(UISpecialFrames, "SeloStockpileFrame")
 
 local function text(parent, font, justify)
   local fs = parent:CreateFontString(nil, "OVERLAY", font)
@@ -571,5 +571,5 @@ events:SetScript("OnEvent", function(_, event, arg)
   end
 end)
 
-SLASH_STOCKPILE1 = "/stockpile"
-SlashCmdList.STOCKPILE = function() f:SetShown(not f:IsShown()) end
+SLASH_SELOSTOCKPILE1 = "/stockpile"
+SlashCmdList.SELOSTOCKPILE = function() f:SetShown(not f:IsShown()) end

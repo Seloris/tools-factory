@@ -10,12 +10,12 @@ commands:
 
 ## Structure
 
-One folder that WoW loads as is, under the addon name `WowVolume`:
+One folder that WoW loads as is, under the addon name `SeloVolume` (root `CLAUDE.md`, WoW addon names; formerly `WowVolume`):
 
-- `WowVolume.toc`: the manifest (`## Interface`, `## Title`, `## SavedVariables: WowVolumeDB`, then the Lua files in load order).
+- `SeloVolume.toc`: the manifest (`## Interface`, `## Title: SeloVolume`, `## SavedVariables: WowVolumeDB`, then the Lua files in load order). The SavedVariables global keeps its former name on purpose: the settings file carried over from `WowVolume.lua` assigns `WowVolumeDB`; renaming the global would lose them.
 - `core.lua` (`core`): the logic with no frame, over the game's CVars (`Sound_MasterVolume`, `Sound_EnableAllSound`, `Sound_OutputDriverIndex`) through `C_CVar.GetCVar` / `C_CVar.SetCVar` and `Sound_GameSystem_*`.
 - `ui.lua` (`ui`): the strings (`ns.L`), the full window and the mini bar, the addon-compartment entry, `/volume`, the saved mode and positions (`WowVolumeDB`), the events (`ADDON_LOADED`, `CVAR_UPDATE`); it calls `core` only.
-- The one global frame name, `WowVolumeFrame`, is there because `UISpecialFrames` (Escape closes) takes names: the only exception to the no-new-global rule below.
+- The one global frame name, `SeloVolumeFrame`, is there because `UISpecialFrames` (Escape closes) takes names: the only exception to the no-new-global rule below.
 
 Dev tooling only, never copied into the game: `package.json`, `package-lock.json`, `check-syntax.mjs`, `node_modules/`.
 
@@ -38,4 +38,4 @@ Dev tooling only, never copied into the game: `package.json`, `package-lock.json
 
 ## Local run
 
-No server, no port. The repository's `scripts/deploy-addons.mjs` copies this folder into the game as `{AddOns}/WowVolume/`, without the dev tooling (root `CLAUDE.md`, Local development): on its own after each change of `main` in the base checkout, or by hand with `node scripts/deploy-addons.mjs` from the repository root (a worktree's copy included). Then `/reload` in game; `/console scriptErrors 1` shows Lua errors.
+No server, no port. The repository's `scripts/deploy-addons.mjs` copies this folder into the game as `{AddOns}/SeloVolume/`, without the dev tooling (root `CLAUDE.md`, Local development): on its own after each change of `main` in the base checkout, or by hand with `node scripts/deploy-addons.mjs` from the repository root (a worktree's copy included). Then `/reload` in game; `/console scriptErrors 1` shows Lua errors.

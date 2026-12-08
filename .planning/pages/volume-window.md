@@ -1,17 +1,18 @@
 # Volume window
 
-Route: in-game window of the wow-volume addon (`/volume`) · Domain: none
+Route: in-game window of the SeloVolume addon (`/volume`) · Domain: none
 
 The player opens this window in World of Warcraft to set the game's master volume, mute the game and pick the audio output device without going through the game's options; a slim mini bar keeps the volume and the mute at hand on screen.
 
 ## Opening
 
 - **FR-01** — The addon has an entry in the minimap's addon menu, always present; clicking it opens the full window when it is closed and closes it otherwise.
-- **FR-02** — Hovering that entry shows a tooltip with the addon's name, the current master volume in percent (and « son coupé » while the game is muted) and the click hint.
+- **FR-02** — Hovering that entry shows a tooltip titled « Volume », the current master volume in percent (and « son coupé » while the game is muted) and the click hint.
 - **FR-03** — The chat command `/volume`, and its alias `/wv`, open the full window when it is closed and close it otherwise.
 - **FR-04** — `/volume mini` (or `/wv mini`) switches from the mini bar to the full window, and from anything else to the mini bar.
 - **FR-05** — Opening the full window while the mini bar is shown (menu entry or `/volume`) hides the mini bar, so that only one of the two is on screen at a time.
 - **FR-06** — Escape closes the full window; it never hides the mini bar.
+- **FR-19** — The game's addon list shows the addon as « SeloVolume », and it keeps the mode and positions saved under its former name, WowVolume.
 
 ## Full window
 

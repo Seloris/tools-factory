@@ -1,5 +1,5 @@
 ## Interface: 120005, 120100
-## Title: Stockpile
+## Title: SeloStockpile
 ## Notes: Plan a stockpile of auction house goods: what you hold on every character, what it is worth, when to sell.
 ## Author: tools-factory
 ## Version: 0.1.0

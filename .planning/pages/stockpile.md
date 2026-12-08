@@ -1,6 +1,6 @@
 # Stockpile window
 
-Route: `/stockpile` (slash command of the stockpile addon)
+Route: `/stockpile` (slash command of the SeloStockpile addon)
 
 The player who buys auction house goods ahead of an event comes here to see what the stockpile holds on all their characters, what it is worth today, and when and how much to sell or buy. Reference screenshot: [stockpile-window-reference.png](../blueprints/assets/stockpile-window-reference.png).
 
@@ -11,6 +11,7 @@ The player who buys auction house goods ahead of an event comes here to see what
 - **FR-03** — Clicking the name opens one input holding the name and four dates `YYYY-MM-DD`: the first, second and third selling days and the end date; Enter saves them only when the name is not empty and the four dates are valid and in order, else a chat message says the expected form; Escape cancels.
 - **FR-04** — A new stockpile is named « New stockpile », its selling days 7, 10 and 14 days ahead and its end date 16 days ahead.
 - **FR-05** — The Buy and Sell tabs switch the table; Sell is shown first; the cards and the plan line are the same on both tabs.
+- **FR-38** — The game's addon list shows the addon as « SeloStockpile », and it keeps the stockpile saved under its former name, Stockpile.
 
 ## Summary cards
 

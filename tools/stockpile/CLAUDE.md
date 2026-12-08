@@ -11,9 +11,9 @@ commands:
 
 ## Structure
 
-One folder that WoW loads as is, under the name of its `.toc`:
+One folder that WoW loads as is, under the name of its `.toc`, `SeloStockpile` (root `CLAUDE.md`, WoW addon names; formerly `Stockpile`):
 
-- `Stockpile.toc`: the manifest (`## Interface`, `## OptionalDeps: TradeSkillMaster`, `## SavedVariables: StockpileDB`, then the Lua files in load order).
+- `SeloStockpile.toc`: the manifest (`## Interface`, `## Title: SeloStockpile`, `## OptionalDeps: TradeSkillMaster`, `## SavedVariables: StockpileDB`, then the Lua files in load order). The SavedVariables global keeps its former name on purpose: the settings file carried over from `Stockpile.lua` assigns `StockpileDB`; renaming the global would lose them.
 - `core`: `Locale.lua` (the strings, `ns.L`), `Core.lua` (pure logic: money, dates, selling plan, rules, rows and totals; no frame, no WoW API, today passed in as a `YYYY-MM-DD` key), `Tsm.lua` (counts and prices read through `TSM_API`).
 - `ui`: `UI.lua`: the window, its actions (post, auction house search, track and untrack), the events, the `/stockpile` slash command; it calls `core` only.
 
@@ -22,7 +22,7 @@ Dev tooling only, never copied into the game: `package.json`, `package-lock.json
 ## Conventions
 
 - Lua 5.1 as embedded by the WoW client: no `goto`, no `//`, no bitwise operators, no integer division; `unpack`, `select('#', ...)`, string methods as in 5.1. The WoW API (`CreateFrame`, `C_*` namespaces, events) is the platform: use it rather than reimplementing anything.
-- One addon namespace: each file starts with `local addonName, ns = ...` and shares through `ns`; no new global except the SavedVariables and the `SLASH_*` / `SlashCmdList` entries (and the named `StockpileFrame`, for Escape to close it).
+- One addon namespace: each file starts with `local addonName, ns = ...` and shares through `ns`; no new global except the SavedVariables and the `SLASH_*` / `SlashCmdList` entries (and the named `SeloStockpileFrame`, for Escape to close it).
 - Event-driven: register events on a frame, never poll with `OnUpdate` when an event exists.
 - Never call a protected function, nor change protected frames, in combat (`InCombatLockdown()`).
 - UI strings in English (the person's choice for this tool), through one table in `ns.L`.
@@ -40,4 +40,4 @@ Dev tooling only, never copied into the game: `package.json`, `package-lock.json
 
 ## Local run
 
-No server, no port. The repository's `scripts/deploy-addons.mjs` copies this folder into the game as `{AddOns}/Stockpile/`, without the dev tooling (root `CLAUDE.md`, Local development): on its own after each change of `main` in the base checkout, or by hand with `node scripts/deploy-addons.mjs` from the repository root (a worktree's copy included). TradeSkillMaster must be enabled. Then `/reload` in game after each change, `/stockpile` to open the window; `/console scriptErrors 1` shows Lua errors.
+No server, no port. The repository's `scripts/deploy-addons.mjs` copies this folder into the game as `{AddOns}/SeloStockpile/`, without the dev tooling (root `CLAUDE.md`, Local development): on its own after each change of `main` in the base checkout, or by hand with `node scripts/deploy-addons.mjs` from the repository root (a worktree's copy included). TradeSkillMaster must be enabled. Then `/reload` in game after each change, `/stockpile` to open the window; `/console scriptErrors 1` shows Lua errors.

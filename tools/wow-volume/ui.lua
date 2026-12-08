@@ -58,7 +58,7 @@ end
 -- Full window ---------------------------------------------------------------
 
 -- Named: UISpecialFrames (Escape closes) takes frame names.
-local window = CreateFrame("Frame", "WowVolumeFrame", UIParent, "BasicFrameTemplateWithInset")
+local window = CreateFrame("Frame", "SeloVolumeFrame", UIParent, "BasicFrameTemplateWithInset")
 window:SetSize(280, 190)
 window:SetFrameStrata("DIALOG")
 window:Hide()
@@ -209,9 +209,9 @@ end
 miniButton:SetScript("OnClick", showMini)
 growButton:SetScript("OnClick", showFull)
 
-SLASH_WOWVOLUME1 = "/volume"
-SLASH_WOWVOLUME2 = "/wv"
-SlashCmdList.WOWVOLUME = function(msg)
+SLASH_SELOVOLUME1 = "/volume"
+SLASH_SELOVOLUME2 = "/wv"
+SlashCmdList.SELOVOLUME = function(msg)
   if strtrim(msg):lower() == "mini" then toggleMini() else toggleWindow() end
 end
 

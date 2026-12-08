@@ -15,7 +15,7 @@ for (const file of ["Locale.lua", "Core.lua", "tests/core_test.lua"]) {
   const src = readFileSync(join(import.meta.dirname, file));
   let status = lauxlib.luaL_loadbuffer(L, src, null, to_luastring("@" + file));
   if (status === lua.LUA_OK) {
-    lua.lua_pushstring(L, to_luastring("Stockpile"));
+    lua.lua_pushstring(L, to_luastring("SeloStockpile"));
     lua.lua_rawgeti(L, lua.LUA_REGISTRYINDEX, ns);
     status = lua.lua_pcall(L, 2, 0, 0);
   }
