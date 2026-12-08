@@ -35,6 +35,7 @@ local function stop(reason)
   run = nil
   events:UnregisterAllEvents()
   if r and reason then r.onStop(reason) end
+  if r and reason and r.after then Scan.price(r.after[1], r.after[2]) end
 end
 
 -- The timeout is armed first: a throttle that never frees up, or a request that fails, still ends the scan, or calls
@@ -69,11 +70,14 @@ function nextDepth()
   if not id then
     local r = run
     stop()
-    return r.onDone(r.items, r.count)
+    r.onDone(r.items, r.count)
+    if r.after then Scan.price(r.after[1], r.after[2]) end   -- a post search asked while this one ran
+    return
   end
   pcall(run.onProgress, run.count, run.done, #run.wanted)   -- a window that fails to draw must not wedge the scan
-  send(function() C_AuctionHouse.SendSearchQuery(C_AuctionHouse.MakeItemKey(id), PRICE_SORTS, true) end, skipDepth,
-    DEPTH_TIMEOUT)
+  -- a post's search (run.mine) that gets no answer stops, so it is told from an item no one else lists
+  send(function() C_AuctionHouse.SendSearchQuery(C_AuctionHouse.MakeItemKey(id), PRICE_SORTS, true) end,
+    not run.mine and skipDepth or nil, DEPTH_TIMEOUT)
 end
 
 
@@ -103,13 +107,13 @@ local function onDepth(event, arg)
     if arg ~= id then return end
     for i = 1, C_AuctionHouse.GetNumCommoditySearchResults(id) do
       local l = C_AuctionHouse.GetCommoditySearchResultInfo(id, i)
-      if l then Core.depthAdd(levels, l.unitPrice, l.quantity) end
+      if l then Core.depthAdd(levels, l.unitPrice, l.quantity - (run.mine and l.numOwnerItems or 0)) end
     end
   else
     if type(arg) ~= "table" or arg.itemID ~= id then return end
     for i = 1, C_AuctionHouse.GetNumItemSearchResults(arg) do
       local l = C_AuctionHouse.GetItemSearchResultInfo(arg, i)
-      if l and l.buyoutAmount and l.quantity and l.quantity > 0 then
+      if l and l.buyoutAmount and l.quantity and l.quantity > 0 and not (run.mine and l.containsOwnerItem) then
         Core.depthAdd(levels, math.floor(l.buyoutAmount / l.quantity), l.quantity)
       end
     end
@@ -193,6 +197,22 @@ function Scan.depth(items, ids, handlers)
   run.items = items
   run.token, run.wanted, run.done = nil, ids, 0
   nextDepth()
+end
+
+-- One item searched now, for a post, its depth only, the character's own listings left out, so a batch never undercuts
+-- the last one; onDone(items) gets { [id] = { [3] = depth } }, the depth absent when no one else lists it; onStop(reason)
+-- when the search gets no answer or another search takes its place. Asked while a post search runs, it starts once that
+-- one ends (the last asked only); nil when a scan holds the auction house.
+function Scan.price(id, handlers)
+  if run and run.mine then
+    run.after = { id, handlers }
+    return true
+  end
+  if run then return end
+  begin(handlers)
+  run.mine, run.items, run.wanted, run.done = true, { [id] = {} }, { id }, 0
+  nextDepth()
+  return true
 end
 
 Scan.stop = stop

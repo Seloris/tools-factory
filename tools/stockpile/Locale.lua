@@ -66,7 +66,7 @@ ns.L = {
   inTheBank = "In the bank",
   elsewhere = "Not in your bags",
 
-  hintDeals = "Buy searches the item on the auction house. Post lists one batch from your bags at price now, its size typed beside it.\n"
+  hintDeals = "Buy searches the item on the auction house. Post lists one batch from your bags, its size typed beside it, once you confirm its price.\n"
     .. "Point at a card for the detail.",
   hintGoods = "Click a line to set its buy price, sell price and target. Shift-click an item link or drag an item in to "
     .. "track it.\nRight-click a line to stop tracking it. Point at a line for the detail.",
@@ -111,6 +111,25 @@ ns.L = {
   tryAgain = "Stockpile: item data is loading; click again.",
   useDefaultAH = "Stockpile: switch to the default auction house window to search this item.",
   posted = "Stockpile: posting %d x %s at %s each.",
+
+  confirmQty = "Quantity: %d, in 1 auction, stack of %d",
+  confirmDuration = "Duration: 24 h",
+  confirmSource = "Price from: %s; %s",
+  srcTsmMin = "TSM min buyout", srcTsmMarket = "TSM market value", srcLive = "live search",
+  confirmScan = "%s auction house %s",
+  confirmNoScan = "not in the %s auction house's scan",
+  confirmEach = "Price each",
+  confirmTotal = "Total: %s (%s each)",
+  confirmBadPrice = "Type a price, such as 65s.",
+  liveSearching = "Live lowest: searching the auction house…",
+  liveLowest = "Live lowest: %s (%d listed by others)",
+  liveNone = "Live lowest: no one else lists it now.",
+  liveFailed = "Live lowest: not read, %s.",
+  searchBusy = "a scan is running",
+  warnUnder = "Your price %s was above the live lowest: %s proposed instead.",
+  warnStale = "No live price, and no scan of this item from the last 15 min: prices may have moved. Click Post again to confirm.",
+  postButton = "Post",
+  postAnyway = "Post anyway",
   added = "Stockpile: now tracking %s.",
   removed = "Stockpile: stopped tracking %s.",
 

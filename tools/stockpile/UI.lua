@@ -690,22 +690,24 @@ local function saleStats(id)
   return s[1], s[2], s[3]
 end
 
--- The market indicator's current price is the faction house's last scan, else TSM's min buyout.
+-- The market indicator's current price is the faction house's last scan, else TSM's min buyout. Price now: the live
+-- lowest a post's search read at the faction house in the last 15 minutes, else TSM's (r.live says which).
 local function compute()
   local tsm = Tsm.available()
-  local home = scans()[UnitFactionGroup("player")]
+  local home, now = scans()[UnitFactionGroup("player")], time()
   local list = {}
   state.owned = state.read and Core.listedNow(state.read, state.pending, GetTime())
   for _, e in ipairs(db.items) do
     local d = tsm and Tsm.read(e.id) or { held = 0, bags = 0, bank = 0 }
     local it = home and home.items[e.id]
+    local live = tsm and Core.freshLowest(it, now) or nil
     local usual, _, rate
     if tsm then usual, _, rate = saleStats(e.id) end
-    local r = Core.row({ held = d.held, posted = d.posted, bags = d.bags, bank = d.bank, price = d.price, paid = d.paid,
-      buyUnder = e.buyUnder, sellOver = e.sellOver, target = e.target, sold = d.sold, batch = e.batch,
+    local r = Core.row({ held = d.held, posted = d.posted, bags = d.bags, bank = d.bank, price = live or d.price,
+      paid = d.paid, buyUnder = e.buyUnder, sellOver = e.sellOver, target = e.target, sold = d.sold, batch = e.batch,
       listed = state.owned and (state.owned[e.id] or 0), current = it and it[1] or d.lowest, usual = usual, rate = rate,
       ahead = it and Core.ahead(it[3], it[1]) or 0 })
-    r.entry, r.market, r.region, r.lowest = e, d.market, d.region, d.lowest
+    r.entry, r.market, r.region, r.lowest, r.live = e, d.market, d.region, d.lowest, live
     list[#list + 1] = r
   end
   state.list, state.sum, state.tsm = Core.sortGoods(list), Core.summary(list), tsm
@@ -761,9 +763,6 @@ local function fillDeal(d, r)
   end
 end
 
--- What a post asks each: price now rounded down to whole silver.
-local function unitPrice(price) return max(100, floor(price / 100) * 100) end
-
 -- The next action, over the sell deals in their order; state.next is the deal the big button posts.
 local function fillNext(sells)
   local a = state.owned and Core.nextBatch(sells)
@@ -774,7 +773,7 @@ local function fillNext(sells)
   if r then
     local name = C_Item.GetItemInfo(r.entry.id) or ("item:" .. r.entry.id)
     local n = isCommodity(r.entry.id) == false and 1 or r.post   -- a non-commodity posts one per click
-    nextBar.go:SetText(format(L.nextPost, n, name, money(unitPrice(r.price))))
+    nextBar.go:SetText(format(L.nextPost, n, name, money(Core.unitPrice(r.price))))
   elseif not state.owned then
     nextBar.note:SetText(L.nextReading)
   elseif a then
@@ -1239,14 +1238,14 @@ isCommodity = function(itemID)
   return commodityOf[itemID]
 end
 
--- Posts at price now, rounded down to whole silver, for 24 hours: duration 3 on WoW Forever, whose durations are 2, 8 and 24 hours.
-local function post(r, quantity)
+-- Posts at unit each (the confirmed price), for 24 hours: duration 3 on WoW Forever, whose durations are 2, 8 and 24 hours.
+-- Called from the confirmation's Post click only: posting needs a hardware event.
+local function doPost(r, quantity, unit)
   if not auctionHouseOpen() then return end
-  if not r.price then return chat(L.noPrice) end
   local location = findInBags(r.entry.id)
   if not location then return chat(L.notInBags) end
-  local unit = unitPrice(r.price)
   local status = C_AuctionHouse.GetItemCommodityStatus(location)
+  quantity = min(quantity, C_Item.GetItemCount(r.entry.id))   -- the bags may have changed since the confirmation opened
   if status == Enum.ItemCommodityStatus.Commodity then
     C_AuctionHouse.PostCommodity(location, 3, quantity, unit)
   elseif status == Enum.ItemCommodityStatus.Item then
@@ -1264,6 +1263,15 @@ local function post(r, quantity)
   C_Timer.After(Core.PENDING_FOR, refresh)
   refresh()
   return true
+end
+
+-- Every post goes through the confirmation (built with the editor, below): nothing is posted before its Post click.
+local openPost
+local function post(r, quantity)
+  if not auctionHouseOpen() then return end
+  if not r.price then return chat(L.noPrice) end
+  if not findInBags(r.entry.id) then return chat(L.notInBags) end
+  openPost(r, quantity)
 end
 
 local function search(itemID)
@@ -1480,6 +1488,139 @@ cancelButton:SetPoint("RIGHT", saveButton, "LEFT", -8, 0)
 local copyDlg = newCopyDialog(veil, 500, L.copyTsmTitle, L.copyTsmHint)
 copyDlg:SetPoint("TOP", 0, -56)
 
+-- Post confirmation: what will be posted, the live lowest searched at once, the price editable; posts only on Post.
+local postDlg = CreateFrame("Frame", nil, veil, "BackdropTemplate")
+postDlg:SetSize(460, 236)
+postDlg:SetPoint("TOP", 0, -56)
+postDlg:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8x8", edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = 1 })
+postDlg:SetBackdropColor(0.04, 0.04, 0.047, 0.97)
+postDlg:SetBackdropBorderColor(0.35, 0.29, 0.125, 1)
+postDlg:EnableMouse(true)
+postDlg:Hide()
+postDlg.icon = postDlg:CreateTexture(nil, "ARTWORK")
+postDlg.icon:SetSize(18, 18)
+postDlg.icon:SetPoint("TOPLEFT", 16, -14)
+postDlg.name = text(postDlg, "GameFontHighlightLarge")
+postDlg.name:SetPoint("LEFT", postDlg.icon, "RIGHT", 6, 0)
+postDlg.close = CreateFrame("Button", nil, postDlg, "UIPanelCloseButton")
+postDlg.close:SetPoint("TOPRIGHT", -4, -4)
+postDlg.info = text(postDlg, "GameFontHighlight")   -- quantity, duration, where the price comes from
+postDlg.info:SetPoint("TOPLEFT", 16, -44)
+postDlg.info:SetWidth(428)
+postDlg.info:SetWordWrap(true)
+postDlg.info:SetSpacing(4)
+postDlg.eachLabel = text(postDlg, "GameFontHighlight")
+postDlg.eachLabel:SetPoint("TOPLEFT", 16, -112)
+postDlg.eachLabel:SetText(L.confirmEach)
+local postBox = CreateFrame("EditBox", nil, postDlg, "InputBoxTemplate")
+postBox:SetSize(110, 20)
+postBox:SetPoint("LEFT", postDlg.eachLabel, "LEFT", 110, 0)
+postBox:SetAutoFocus(false)
+postBox:SetJustifyH("RIGHT")
+postDlg.total = text(postDlg, "GameFontHighlight")
+postDlg.total:SetPoint("LEFT", postBox, "RIGHT", 12, 0)
+postDlg.live = text(postDlg, "GameFontHighlight")
+postDlg.live:SetPoint("TOPLEFT", 16, -140)
+postDlg.live:SetWidth(428)
+postDlg.warn = text(postDlg, "GameFontHighlight")
+postDlg.warn:SetPoint("TOPLEFT", 16, -160)
+postDlg.warn:SetWidth(428)
+postDlg.warn:SetWordWrap(true)
+postDlg.go = CreateFrame("Button", nil, postDlg, "UIPanelButtonTemplate")
+postDlg.go:SetSize(110, 24)
+postDlg.go:SetPoint("BOTTOMRIGHT", -16, 14)
+postDlg.cancel = CreateFrame("Button", nil, postDlg, "UIPanelButtonTemplate")
+postDlg.cancel:SetSize(110, 24)
+postDlg.cancel:SetPoint("RIGHT", postDlg.go, "LEFT", -8, 0)
+postDlg.cancel:SetText(L.cancel)
+
+-- The post being confirmed: { r, n, house, planned, age, searched, live, failed, under, stale, armed }, nil when closed.
+local posting
+
+local function updatePost()
+  local p = posting
+  if not p then return end
+  local source = (p.fromLive or p.r.live) and L.srcLive or p.r.lowest and L.srcTsmMin or L.srcTsmMarket
+  postDlg.info:SetText(format(L.confirmQty, p.n, p.n) .. "\n" .. L.confirmDuration .. "\n"
+    .. format(L.confirmSource, source, p.scanText))
+  local unit = Core.parseMoney(postBox:GetText())
+  unit = unit and unit > 0 and Core.unitPrice(unit)   -- what is posted: shown, as typing may differ
+  postDlg.total:SetText(unit and format(L.confirmTotal, money(unit * p.n), money(unit))
+    or RED .. L.confirmBadPrice .. "|r")
+  local done = p.searched or p.failed
+  postDlg.live:SetText(not done and DIM .. L.liveSearching .. "|r"
+    or p.failed and format(L.liveFailed, p.failed)
+    or p.live and format(L.liveLowest, money(p.live), p.liveQty) or L.liveNone)
+  postDlg.warn:SetText(p.under and RED .. format(L.warnUnder, money(p.planned), money(Core.undercut(p.live))) .. "|r"
+    or p.stale and RED .. L.warnStale .. "|r" or "")
+  postDlg.go:SetText(p.armed and L.postAnyway or L.postButton)
+  postDlg.go:SetEnabled(done and unit and true or false)
+end
+
+-- The search's answer: the proposal, then the box opens for typing.
+local function postChecked(p)
+  if posting ~= p then return end
+  local price
+  price, p.under, p.stale = Core.postCheck(p.planned, p.searched, p.live, p.age)
+  p.fromLive = p.under
+  postBox:SetText(Core.moneyText(price))
+  postBox:Enable()
+  updatePost()
+end
+
+-- The live depth (others' listings, cheapest first) goes back into the house's scan, when it has one and the item is
+-- listed by others, so the tables follow; the panel then gets its answer.
+local function liveRead(p, levels)
+  local s, id = scans()[p.house], p.r.entry.id
+  p.searched = true
+  if levels then
+    local q = 0
+    for _, l in ipairs(levels) do q = q + l[2] end
+    p.live, p.liveQty = levels[1][1], q
+    if s then
+      if not s.items[id] then s.count = s.count + 1 end
+      s.items[id] = { levels[1][1], q, levels, time() }   -- [4]: read live (Core.freshLowest)
+    end
+  end
+  refresh()
+  postChecked(p)
+end
+
+openPost = function(r, quantity)
+  local id, house = r.entry.id, state.house or Scan.houseHere()
+  local s = scans()[house]
+  local it = s and s.items[id]
+  -- age: of the item's freshest price (a live read, else the scan), for the second click; the label shows the scan's
+  local p = { r = r, n = isCommodity(id) == false and 1 or quantity, house = house,
+    planned = Core.unitPrice(r.price), age = it and time() - (it[4] or s.time),
+    scanText = it and format(L.confirmScan, houseName(house), (Core.scanAge(time() - s.time)))
+      or format(L.confirmNoScan, houseName(house)) }
+  posting = p
+  dlg:Hide()
+  copyDlg:Hide()
+  postDlg.icon:SetTexture(C_Item.GetItemIconByID(id))
+  postDlg.name:SetText(itemLabel(id))
+  postBox:SetText(Core.moneyText(p.planned))
+  postBox:Disable()   -- until the search answers, which may replace the price
+  veil:Show()
+  postDlg:Show()
+  updatePost()
+  -- the Flip cards show no scan progress for it (a post search running cleared it already)
+  if not Scan.running() then state.scanning, state.depthOf = nil, nil end
+  local started = Scan.price(id, {   -- after a post search still running, if any
+    onProgress = function() end,
+    onDone = function(items) liveRead(p, items[id][3]) end,
+    onStop = function(reason)
+      p.failed = reason
+      postChecked(p)
+    end,
+  })
+  if not started then   -- a scan holds the auction house: no search now
+    p.failed = L.searchBusy
+    postChecked(p)
+  end
+end
+
 local editing   -- the row whose bands are open
 
 local function readFields()
@@ -1520,9 +1661,33 @@ end
 local function closeEditor()
   for _, box in ipairs(fields) do box:ClearFocus() end
   copyDlg.box:ClearFocus()
-  editing = nil
+  postBox:ClearFocus()
+  editing, posting = nil, nil   -- a post's search still running writes its scan, but opens nothing
+  postDlg:Hide()
   veil:Hide()
 end
+
+local function confirmPost()
+  local p, unit = posting, Core.parseMoney(postBox:GetText())
+  if not p or not (p.searched or p.failed) or not unit or unit <= 0 then return end
+  if p.stale and not p.armed then
+    p.armed = true
+    return updatePost()
+  end
+  closeEditor()
+  doPost(p.r, p.n, Core.unitPrice(unit))
+end
+
+postBox:SetScript("OnTextChanged", function(_, userInput)
+  -- a new price asks its own second click, and is no longer the undercut proposed
+  if userInput and posting then posting.armed, posting.under = nil, nil end
+  updatePost()
+end)
+postBox:SetScript("OnEnterPressed", confirmPost)
+postBox:SetScript("OnEscapePressed", closeEditor)
+postDlg.go:SetScript("OnClick", confirmPost)
+postDlg.cancel:SetScript("OnClick", closeEditor)
+postDlg.close:SetScript("OnClick", closeEditor)
 
 local function saveEditor()
   local buy, sell, target = readFields()
@@ -1663,6 +1828,7 @@ events:SetScript("OnEvent", function(_, event, arg)
     ns.render()
   elseif event == "AUCTION_HOUSE_CLOSED" then
     state.house, state.read, state.pending = nil, nil, {}
+    if postDlg:IsShown() then closeEditor() end   -- nothing to post to any more
     if state.autoOpened then f:Hide() end
     refresh()
   elseif event == "OWNED_AUCTIONS_UPDATED" then

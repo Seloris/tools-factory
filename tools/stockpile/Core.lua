@@ -229,6 +229,32 @@ function Core.comeBack(listed, sold)
   return max(1, min(24, math.ceil(listed * 24 / sold)))
 end
 
+-- Post confirmation -------------------------------------------------------------
+
+-- A live lowest (a post's search) stands for price now this long; a scan older than this, with no live search, asks a
+-- second click before posting.
+local POST_FRESH = 15 * 60
+
+-- What a post asks each: rounded down to whole silver, at least 1s.
+function Core.unitPrice(price) return max(100, floor(price / 100) * 100) end
+
+-- Under the live lowest, in whole silver: 65s 98c and 66s give 65s.
+function Core.undercut(lowest) return Core.unitPrice(lowest - 1) end
+
+-- The live lowest of a scan item ({ lowest, quantity, depth, read at }) read under POST_FRESH ago, else nil.
+function Core.freshLowest(it, now)
+  return it and it[4] and now - it[4] < POST_FRESH and it[1] or nil
+end
+
+-- The price the confirmation proposes for planned, whether it undercuts the live lowest (live: nil when none is listed
+-- by others), and whether posting asks a second click: the search failed (searched false) and the item's scan is older
+-- than POST_FRESH, or there is none (age nil).
+function Core.postCheck(planned, searched, live, age)
+  local under = (searched and live and planned > live) and true or false
+  local stale = (not searched and (not age or age > POST_FRESH)) and true or false
+  return under and Core.undercut(live) or planned, under, stale
+end
+
 local RANK = { sell = 1, buy = 2, wait = 3, set = 4, none = 5 }
 
 -- Sell, then Buy, the biggest gain first; then Wait, the nearest first; then Set prices; then no price.
