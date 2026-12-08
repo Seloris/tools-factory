@@ -1,6 +1,6 @@
 local _, ns = ...
 
--- Reads counts and prices from TradeSkillMaster's public API (TradeSkillMaster/Core/API.lua).
+-- Reads counts and prices from TradeSkillMaster's public API (TradeSkillMaster/App/API.lua).
 local Tsm = {}
 ns.Tsm = Tsm
 

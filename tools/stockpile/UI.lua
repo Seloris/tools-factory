@@ -421,7 +421,7 @@ local function findInBags(itemID)
   end
 end
 
--- Posts at price now, rounded down to whole silver (the auction house takes no copper), for 24 hours.
+-- Posts at price now, rounded down to whole silver, for 24 hours: duration 3 on WoW Forever, whose durations are 2, 8 and 24 hours.
 local function post(r, quantity)
   if not auctionHouseOpen() then return end
   if not r.price then return chat(L.noPrice) end
@@ -430,10 +430,10 @@ local function post(r, quantity)
   local unit = max(100, floor(r.price / 100) * 100)
   local status = C_AuctionHouse.GetItemCommodityStatus(location)
   if status == Enum.ItemCommodityStatus.Commodity then
-    C_AuctionHouse.PostCommodity(location, 2, quantity, unit)
+    C_AuctionHouse.PostCommodity(location, 3, quantity, unit)
   elseif status == Enum.ItemCommodityStatus.Item then
     quantity = 1 -- shortcut: a non-commodity posts one per click; post stacks of unique items if it ever matters
-    C_AuctionHouse.PostItem(location, 2, 1, nil, unit)
+    C_AuctionHouse.PostItem(location, 3, 1, nil, unit)
   else
     C_Item.RequestLoadItemDataByID(r.entry.id)
     return chat(L.tryAgain)

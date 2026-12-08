@@ -2,7 +2,7 @@
 
 ```component
 kind: lib
-stack: World of Warcraft addon (Lua 5.1, WoW widget API, .toc manifest), Retail client
+stack: World of Warcraft addon (Lua 5.1, WoW widget API, .toc manifest), WoW Forever client (interface 16001)
 layers: [core, ui]
 commands:
   build: npm install --no-audit --no-fund --silent && node check-syntax.mjs
@@ -26,9 +26,9 @@ Dev tooling only, never copied into the game: `package.json`, `package-lock.json
 - Event-driven: register events on a frame, never poll with `OnUpdate` when an event exists.
 - Never call a protected function, nor change protected frames, in combat (`InCombatLockdown()`).
 - UI strings in English (the person's choice for this tool), through one table in `ns.L`.
-- TradeSkillMaster is read through `TSM_API` only (`TradeSkillMaster/Core/API.lua` in the game's AddOns folder is the reference), each call in `pcall`: the window works, and says so, when TSM is not loaded.
+- TradeSkillMaster is read through `TSM_API` only (`TradeSkillMaster/App/API.lua` in the game's AddOns folder is the reference), each call in `pcall`: the window works, and says so, when TSM is not loaded.
 - `Core.lua` stays runnable on Lua 5.3 too (its tests run on fengari): no `unpack`, `table.getn`, `math.pow`, `loadstring`; numbers shown through `string.format("%d", …)` on a floored value, never `tostring` or `..` on a number.
-- The Retail Interface number in the `.toc` is read from the current client (`/dump select(4, GetBuildInfo())` in game), never guessed.
+- The client is WoW Forever (`_forever_`, product `wowf`, build 1.60.x), not current retail: its own API flavour (`WOW_PROJECT_ID == WOW_PROJECT_CAMELOT`), close to retail but not equal (auction durations 2, 8 and 24 hours, for one). The `.toc` `## Interface` is its interface number, `16001`, read from the client, never guessed: `.build.info`'s `Version` (`1.60.1` gives 1·10000 + 60·100 + 1), `WTF/Config.wtf`'s `lastAddonVersion`, or `/dump select(4, GetBuildInfo())` in game. Before using an API, check that the client has it: an addon installed under `_forever_/Interface/AddOns` whose `.toc` lists only `16001` and calls it, or TradeSkillMaster's `IsForever()` branches.
 - This stack has no selo pack: this section is the place to grow its rules; a pack can be made from it later (`C:/WS/webapp-factory/plugins/selo-flow/stacks/README.md`).
 
 ## Testing
