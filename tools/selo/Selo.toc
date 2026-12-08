@@ -1,0 +1,7 @@
+## Interface: 16001
+## Title: Selo
+## Notes: Groups the Selo addons under one line of the addon list.
+## Author: tools-factory
+## Version: 1.0.0
+## Group: Selo
+## IconTexture: Interface\Icons\INV_Misc_Gear_01

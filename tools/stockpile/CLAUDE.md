@@ -13,7 +13,7 @@ commands:
 
 One folder that WoW loads as is, under the name of its `.toc`, `SeloStockpile` (root `CLAUDE.md`, WoW addon names; formerly `Stockpile`):
 
-- `SeloStockpile.toc`: the manifest (`## Interface`, `## Title: SeloStockpile`, `## OptionalDeps: TradeSkillMaster`, `## SavedVariables: StockpileDB`, then the Lua files in load order). The SavedVariables global keeps its former name on purpose: the settings file carried over from `Stockpile.lua` assigns `StockpileDB`; renaming the global would lose them.
+- `SeloStockpile.toc`: the manifest (`## Interface`, `## Title: Selo: Stockpile`, `## Group: Selo` and `## Dependencies: Selo` (nested under the `selo` addon's line of the addon list, and loaded only when it is enabled), `## OptionalDeps: TradeSkillMaster`, `## SavedVariables: StockpileDB`, then the Lua files in load order). The SavedVariables global keeps its former name on purpose: the settings file carried over from `Stockpile.lua` assigns `StockpileDB`; renaming the global would lose them.
 - `core`: `Locale.lua` (the strings, `ns.L`), `Core.lua` (pure logic: money, prices typed in the editor, signals, rows, order and summary; no frame, no WoW API), `Tsm.lua` (counts and prices read through `TSM_API`), `Scan.lua` (the Flip tab's auction house scan: a summary browse query read page by page through `C_AuctionHouse`, and which house is open).
 - `ui`: `UI.lua`: the window, its actions (post, auction house search, track and untrack), the events, the `/stockpile` slash command; it calls `core` only.
 

@@ -12,7 +12,7 @@ commands:
 
 One folder that WoW loads as is, under the addon name `SeloVolume` (root `CLAUDE.md`, WoW addon names; formerly `WowVolume`):
 
-- `SeloVolume.toc`: the manifest (`## Interface`, `## Title: SeloVolume`, `## SavedVariables: WowVolumeDB`, then the Lua files in load order). The SavedVariables global keeps its former name on purpose: the settings file carried over from `WowVolume.lua` assigns `WowVolumeDB`; renaming the global would lose them.
+- `SeloVolume.toc`: the manifest (`## Interface`, `## Title: Selo: Volume`, `## Group: Selo` and `## Dependencies: Selo` (nested under the `selo` addon's line of the addon list, and loaded only when it is enabled), `## SavedVariables: WowVolumeDB`, then the Lua files in load order). The SavedVariables global keeps its former name on purpose: the settings file carried over from `WowVolume.lua` assigns `WowVolumeDB`; renaming the global would lose them.
 - `core.lua` (`core`): the logic with no frame, over the game's CVars (`Sound_MasterVolume`, `Sound_EnableAllSound`, `Sound_OutputDriverIndex`) through `C_CVar.GetCVar` / `C_CVar.SetCVar` and `Sound_GameSystem_*`.
 - `ui.lua` (`ui`): the strings (`ns.L`), the full window and the mini bar, the addon-compartment entry, `/volume`, the saved mode and positions (`WowVolumeDB`), the events (`ADDON_LOADED`, `CVAR_UPDATE`); it calls `core` only.
 - The one global frame name, `SeloVolumeFrame`, is there because `UISpecialFrames` (Escape closes) takes names: the only exception to the no-new-global rule below.

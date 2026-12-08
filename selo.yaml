@@ -5,6 +5,8 @@ language:
   chat: fr
   repo: en
 components:
+  - name: selo
+    path: tools/selo
   - name: wow-volume
     path: tools/wow-volume
   - name: stockpile

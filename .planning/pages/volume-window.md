@@ -12,7 +12,7 @@ The player opens this window in World of Warcraft to set the game's master volum
 - **FR-04** — `/volume mini` (or `/wv mini`) switches from the mini bar to the full window, and from anything else to the mini bar.
 - **FR-05** — Opening the full window while the mini bar is shown (menu entry or `/volume`) hides the mini bar, so that only one of the two is on screen at a time.
 - **FR-06** — Escape closes the full window; it never hides the mini bar.
-- **FR-19** — The game's addon list shows the addon as « SeloVolume », and it keeps the mode and positions saved under its former name, WowVolume.
+- **FR-19** — The game's addon list shows the addon as « Selo: Volume », nested under the collapsible « Selo » line (it loads only while Selo is enabled), and it keeps the mode and positions saved under its former name, WowVolume.
 
 ## Full window
 

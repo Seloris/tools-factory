@@ -4,14 +4,15 @@ A factory of small, quick tools and apps of any kind, one folder per tool under 
 
 ## Tools
 
-This repository is a monorepo of independent tools. Each tool is one selo component under `tools/{tool-name}`, with its own stack, its own commands and its own `CLAUDE.md`; no tool depends on another, and nothing is shared between them. Work on one tool at a time, from its folder's `CLAUDE.md`.
+This repository is a monorepo of independent tools. Each tool is one selo component under `tools/{tool-name}`, with its own stack, its own commands and its own `CLAUDE.md`; no tool depends on another (one exception: each Selo WoW addon declares a load dependency on the `selo` head addon, see WoW addon names below), and nothing is shared between them. Work on one tool at a time, from its folder's `CLAUDE.md`.
 
-**WoW addon names.** A World of Warcraft addon's name is `Selo` glued to its name in PascalCase (`SeloVolume`, `SeloStockpile`): its `.toc` file name (so the folder it is deployed to under AddOns) and its `## Title`. The tool's folder and component name, its slash commands and its SavedVariables globals do not take the prefix.
+**WoW addon names.** A World of Warcraft addon's name is `Selo` glued to its name in PascalCase (`SeloVolume`, `SeloStockpile`): its `.toc` file name (so the folder it is deployed to under AddOns). Its `## Title` is `Selo: {Name}` (`Selo: Volume`, `Selo: Stockpile`), and its `.toc` declares `## Group: Selo` and `## Dependencies: Selo`, so the game's addon list nests it under the `Selo` line, the head addon of `tools/selo`, whose name and title are plainly `Selo`. The tool's folder and component name, its slash commands and its SavedVariables globals do not take the prefix.
 
 **Adding a tool:** run `/selo-flow:setup component {tool}` (path `tools/{tool}`), which writes its `CLAUDE.md` and adds it to `selo.yaml`'s `components`; then add its row to the list below.
 
 | Name | Path | What it is |
 |---|---|---|
+| selo | `tools/selo` | World of Warcraft addon `Selo`: a `.toc` alone, the collapsible Selo line of the game's addon list, under which every Selo addon nests |
 | wow-volume | `tools/wow-volume` | World of Warcraft addon `SeloVolume`: a small window to control the game volume, mute and audio output device |
 | stockpile | `tools/stockpile` | World of Warcraft addon `SeloStockpile`: buy low, sell high: a trading assistant for auction house goods across all characters, priced by TradeSkillMaster |
 

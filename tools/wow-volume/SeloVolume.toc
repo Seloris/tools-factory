@@ -1,5 +1,7 @@
 ## Interface: 16001
-## Title: SeloVolume
+## Title: Selo: Volume
+## Group: Selo
+## Dependencies: Selo
 ## Notes: Petite fenêtre pour régler le volume du jeu, couper le son et choisir la sortie audio.
 ## Version: 1.0.0
 ## SavedVariables: WowVolumeDB
