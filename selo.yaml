@@ -7,3 +7,5 @@ language:
 components:
   - name: wow-volume
     path: tools/wow-volume
+  - name: stockpile
+    path: tools/stockpile

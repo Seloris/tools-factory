@@ -1,0 +1,43 @@
+# stockpile — World of Warcraft addon: plan a stockpile of auction house goods across all characters, priced by TradeSkillMaster
+
+```component
+kind: lib
+stack: World of Warcraft addon (Lua 5.1, WoW widget API, .toc manifest), Retail client
+layers: [core, ui]
+commands:
+  build: npm install --no-audit --no-fund --silent && node check-syntax.mjs
+  test: node test-core.mjs
+```
+
+## Structure
+
+One folder that WoW loads as is, under the name of its `.toc`:
+
+- `Stockpile.toc`: the manifest (`## Interface`, `## OptionalDeps: TradeSkillMaster`, `## SavedVariables: StockpileDB`, then the Lua files in load order).
+- `core`: `Locale.lua` (the strings, `ns.L`), `Core.lua` (pure logic: money, dates, selling plan, rules, rows and totals; no frame, no WoW API, today passed in as a `YYYY-MM-DD` key), `Tsm.lua` (counts and prices read through `TSM_API`).
+- `ui`: `UI.lua`: the window, its actions (post, auction house search, track and untrack), the events, the `/stockpile` slash command; it calls `core` only.
+
+Dev tooling only, never copied into the game: `package.json`, `package-lock.json`, `check-syntax.mjs`, `test-core.mjs`, `tests/`, `node_modules/`.
+
+## Conventions
+
+- Lua 5.1 as embedded by the WoW client: no `goto`, no `//`, no bitwise operators, no integer division; `unpack`, `select('#', ...)`, string methods as in 5.1. The WoW API (`CreateFrame`, `C_*` namespaces, events) is the platform: use it rather than reimplementing anything.
+- One addon namespace: each file starts with `local addonName, ns = ...` and shares through `ns`; no new global except the SavedVariables and the `SLASH_*` / `SlashCmdList` entries (and the named `StockpileFrame`, for Escape to close it).
+- Event-driven: register events on a frame, never poll with `OnUpdate` when an event exists.
+- Never call a protected function, nor change protected frames, in combat (`InCombatLockdown()`).
+- UI strings in English (the person's choice for this tool), through one table in `ns.L`.
+- TradeSkillMaster is read through `TSM_API` only (`TradeSkillMaster/Core/API.lua` in the game's AddOns folder is the reference), each call in `pcall`: the window works, and says so, when TSM is not loaded.
+- `Core.lua` stays runnable on Lua 5.3 too (its tests run on fengari): no `unpack`, `table.getn`, `math.pow`, `loadstring`; numbers shown through `string.format("%d", …)` on a floored value, never `tostring` or `..` on a number.
+- The Retail Interface number in the `.toc` is read from the current client (`/dump select(4, GetBuildInfo())` in game), never guessed.
+- This stack has no selo pack: this section is the place to grow its rules; a pack can be made from it later (`C:/WS/webapp-factory/plugins/selo-flow/stacks/README.md`).
+
+## Testing
+
+- `build` parses every `.lua` file of this folder as Lua 5.1 (`luaparse`, a local npm dev dependency) and reports `file:line` for each syntax error. It does not run the code and does not check globals.
+- `test` runs `tests/core_test.lua` (plain asserts) on `Locale.lua` and `Core.lua` through `fengari`, a local npm dev dependency. fengari is Lua 5.3, not the client's 5.1: the 5.1 syntax stays gated by `build`, and `Core.lua` keeps to the common subset (Conventions). `Tsm.lua` and `UI.lua` need the game and have no unit test.
+- **No `lint`:** no `lua`, `luac`, `luacheck` nor `busted` on this machine (checked 2026-12-04). To add them later: Lua 5.1 with LuaRocks, `busted` and `luacheck --std lua51` plus the WoW globals.
+- The check of the window and its actions is manual, in game (Local run).
+
+## Local run
+
+No server, no port. The folder must sit in the game's addon folder under the name of its `.toc`: `World of Warcraft/_retail_/Interface/AddOns/Stockpile/` (link it: `mklink /J "{WoW}\_retail_\Interface\AddOns\Stockpile" "{repo}\tools\stockpile"`; the dev tooling files are ignored by the game). TradeSkillMaster must be enabled. Then `/reload` in game after each change, `/stockpile` to open the window; `/console scriptErrors 1` shows Lua errors.

@@ -11,6 +11,7 @@ This repository is a monorepo of independent tools. Each tool is one selo compon
 | Name | Path | What it is |
 |---|---|---|
 | wow-volume | `tools/wow-volume` | World of Warcraft addon: a small window to control the game volume, mute and audio output device |
+| stockpile | `tools/stockpile` | World of Warcraft addon: plan a stockpile of auction house goods across all characters, priced by TradeSkillMaster |
 
 <!-- selo:begin workflow -->
 The manifest is `selo.yaml`, beside this file: name, base branch, languages, components in implementation order. Each component has its own `CLAUDE.md` under its path: stack, layers, commands, conventions. The workflow comes from the selo plugin (`.claude/settings.json` enables it): `/selo-flow:fastlane {request}` for a fix or a change on one page (its api and its front together, its rules new or changed), `/selo-flow:blueprint {request}` then `/selo-flow:build {blueprint}` for a new page or entity, several pages, or beyond about 300 lines of code, `/selo-flow:pilot {request}` to let selo pick the lane (with ` --questions none`, from Selo Ops or the person's `SELO_QUESTIONS`, when the person leaves; ` --single-commit`, or the person's `SELO_SINGLE_COMMIT`, commits the work once at its end); `/selo-flow:review`, `/selo-flow:grill`, `/selo-flow:try` around them, and `/selo-flow:run` to start the app (`node selo-run.mjs` outside a session). `docs/CONTRIBUTING.md` holds the commit conventions, `.claude/rules/planning.md` the planning conventions, `.claude/rules/memory.md` the team memory.
@@ -66,3 +67,4 @@ The code uses identifiers in English, each mapped to a business term. Use the id
 No app-wide server and no shared dependency: each tool runs on its own, as its `CLAUDE.md`'s `## Local run` says.
 
 - **wow-volume:** no server; linked or copied into the game's `_retail_/Interface/AddOns/` folder and reloaded in game (`/reload`).
+- **stockpile:** no server; linked into the game's `_retail_/Interface/AddOns/Stockpile/` folder with TradeSkillMaster enabled, reloaded in game (`/reload`), opened with `/stockpile`.

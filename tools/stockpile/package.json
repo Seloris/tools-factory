@@ -1,0 +1,9 @@
+{
+  "name": "stockpile",
+  "private": true,
+  "description": "Dev tooling only (Lua 5.1 syntax check, core unit tests); not part of the addon.",
+  "devDependencies": {
+    "fengari": "0.1.5",
+    "luaparse": "0.3.1"
+  }
+}

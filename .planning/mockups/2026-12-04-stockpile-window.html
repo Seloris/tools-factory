@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>stockpile — fenêtre Stockpile (maquette)</title>
+<meta name="selo:mockup" content="validated">
+<style>
+/* No selo skin for a WoW addon: the platform is the skin. Look copied from the reference screenshot
+   and Blizzard's Retail UI (dark translucent frame, gold title, red close and panel buttons). */
+:root {
+  --wow-gold: #ffd100;          /* NORMAL_FONT_COLOR */
+  --wow-white: #ffffff;
+  --wow-grey: #808080;          /* DISABLED_FONT_COLOR */
+  --wow-dim: #a8a8a8;           /* labels, Hold */
+  --wow-green: #3fe03f;
+  --wow-red: #ff4a4a;
+  --wow-orange: #ffb400;        /* action due */
+  --coin-g: #ffd100; --coin-s: #c8c8d0; --coin-c: #e8954c;
+  --q-common: #ffffff; --q-uncommon: #1eff00; --q-rare: #0070dd;
+  --wow-bg: rgba(6, 6, 8, .88);
+  --wow-card: rgba(255, 255, 255, .06);
+  --wow-font: "Friz Quadrata TT", "Friz Quadrata", Georgia, "Times New Roman", serif;
+  --wow-font-ui: "Arial Narrow", Arial, sans-serif;
+}
+* { box-sizing: border-box; }
+body { margin: 0; padding: 24px; background: #15151a; color: #ddd; font: 14px/1.4 system-ui, sans-serif; min-width: 1120px; }
+h1 { font-size: 18px; margin: 0 0 4px; }
+.intro { margin: 0 0 24px; color: #aaa; max-width: 900px; }
+section.plate { margin: 0 0 36px; }
+section.plate > h2 { font-size: 14px; font-weight: 600; margin: 0 0 4px; color: #eee; }
+section.plate > p { margin: 0 0 10px; color: #999; font-size: 13px; max-width: 1036px; }
+.scene { /* stand-in for the game UI behind the window */
+  padding: 24px; border-radius: 4px; display: inline-block;
+  background: radial-gradient(ellipse at 25% 30%, #4a3b26 0%, #2a2218 45%, #14110c 100%);
+}
+
+/* --- Window --- */
+.sp { width: 1036px; height: 600px; position: relative; display: flex; flex-direction: column;
+  background: var(--wow-bg); border: 1px solid #3c3c3c; box-shadow: 0 0 0 1px #000, 0 6px 18px rgba(0,0,0,.75);
+  font: 12px/1.2 var(--wow-font); color: var(--wow-white); text-shadow: 1px 1px 0 #000; }
+.sp-head { height: 36px; display: flex; align-items: center; padding: 0 8px 0 16px; gap: 8px; }
+.sp-name { color: var(--wow-gold); font-size: 16px; }
+.sp-sub { color: #e8e8e8; font-size: 16px; }
+.sp-sub.edit { border: 1px solid #777; background: rgba(0,0,0,.6); padding: 2px 6px; border-radius: 2px; min-width: 260px; }
+.sp-sub.edit::after { content: "|"; color: var(--wow-gold); margin-left: 1px; }
+.sp-tabs { margin-left: auto; display: flex; gap: 8px; margin-right: 12px; }
+.sp-tab { width: 92px; height: 26px; display: flex; align-items: center; justify-content: center; color: var(--wow-dim);
+  background: rgba(255,255,255,.07); border: 1px solid #2c2c2c; }
+.sp-tab.on { color: var(--wow-white); background: rgba(255,255,255,.14); border-bottom: 2px solid var(--wow-gold); }
+.sp-close { width: 22px; height: 22px; border-radius: 3px; border: 1px solid #c79c3a; background: linear-gradient(#b8301e, #6e1208);
+  color: #f5e2b0; font: bold 14px/20px var(--wow-font-ui); text-align: center; }
+
+.sp-cards { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; padding: 0 16px; }
+.sp-card { height: 66px; padding: 8px 12px; background: var(--wow-card); border-left: 2px solid #4a4a4a; }
+.sp-card .lbl { font-size: 9.5px; letter-spacing: .4px; color: var(--wow-dim); text-transform: uppercase; }
+.sp-card .val { font-size: 17px; margin: 3px 0 2px; }
+.sp-card .val .pct { margin-left: 10px; }
+.sp-card .note { font-size: 10px; color: var(--wow-dim); }
+.sp-plan { padding: 6px 16px 0; font-size: 11px; color: #e8e8e8; }
+.sp-plan .k { color: var(--wow-dim); }
+.sp-plan .gap { display: inline-block; width: 12px; }
+
+table.sp-t { width: calc(100% - 32px); margin: 10px 16px 0; border-collapse: collapse; }
+.sp-t th { font: 9.5px var(--wow-font); letter-spacing: .4px; color: var(--wow-dim); text-transform: uppercase; text-align: right; padding: 6px 6px; font-weight: normal; }
+.sp-t th.l, .sp-t td.l { text-align: left; }
+.sp-t td { height: 24px; padding: 0 6px; text-align: right; white-space: nowrap; }
+.sp-t tr.row:hover td { background: rgba(255,255,255,.05); }
+.sp-t td.item { padding-left: 0; }
+.sp-t .bar { display: inline-block; width: 4px; height: 18px; vertical-align: middle; margin-right: 4px; }
+.sp-t tr.due .bar { background: var(--wow-orange); }
+.ic { display: inline-block; width: 18px; height: 18px; vertical-align: middle; margin-right: 6px; border: 1px solid #000; box-shadow: inset 0 0 0 1px rgba(255,255,255,.18); }
+.ic.herb { background: linear-gradient(135deg, #b7d6ff, #3d63a8); }
+.ic.fire { background: radial-gradient(circle at 50% 60%, #ffe066, #e2401a 55%, #4a0c04); }
+.ic.potr { background: radial-gradient(circle at 50% 60%, #ff7a3c, #8a1d0a); }
+.ic.potb { background: radial-gradient(circle at 50% 60%, #7ab8ff, #1d3e8a); }
+.ic.weed { background: linear-gradient(135deg, #96c95a, #3b5e1c); }
+.ic.water { background: radial-gradient(circle, #e5fbff, #5fb6d8 60%, #20506a); }
+.ic.earth { background: radial-gradient(circle, #e0e0e0, #6e6e6e 60%, #2a2a2a); }
+.ic.ess { background: radial-gradient(circle, #ffffff, #8ad0ff 50%, #2c5a8c); }
+.ic.essl { background: radial-gradient(circle, #e8f6ff, #77a8d8 50%, #2c4a6c); }
+.ic.leather { background: radial-gradient(circle, #ffe680, #3a8c6a 55%, #173828); }
+.ic.crystal { background: linear-gradient(135deg, #fff7a8, #e0b020 60%, #6a4a00); }
+.ic.lotus { background: linear-gradient(135deg, #c8e8ff, #3a5a8a 60%, #10203a); }
+.q1 { color: var(--q-common); } .q2 { color: var(--q-uncommon); } .q3 { color: var(--q-rare); }
+.cg { color: var(--coin-g); font-style: normal; } .cs { color: var(--coin-s); font-style: normal; } .cc { color: var(--coin-c); font-style: normal; }
+.up { color: var(--wow-green); } .down { color: var(--wow-red); } .flat { color: var(--wow-grey); }
+.act { color: var(--wow-orange); } .hold { color: var(--wow-dim); } .na { color: var(--wow-grey); }
+.tgt { border-bottom: 1px dotted #888; padding: 0 2px; }
+.sp-t tr.edit-row .tgt { border: 1px solid #777; background: rgba(0,0,0,.6); }
+
+.sp-spacer { flex: 1; }
+.sp-total { display: grid; grid-template-columns: 1fr; border-top: 1px solid #333; margin: 0 16px; }
+.sp-total table { width: 100%; border-collapse: collapse; }
+.sp-total td { height: 30px; padding: 0 6px; text-align: right; white-space: nowrap; }
+.sp-total .k { color: var(--wow-dim); }
+.sp-foot { display: flex; align-items: center; gap: 14px; padding: 6px 16px 10px; }
+.sp-hint { flex: 1; font-size: 10px; color: #bdbdbd; line-height: 1.25; }
+.btn { height: 24px; display: flex; align-items: center; justify-content: center; border-radius: 3px; font-size: 12px; }
+.btn.red { width: 156px; color: var(--wow-gold); border: 1px solid #c79c3a; background: linear-gradient(#a3160a, #5a0802); }
+.btn.wide { width: 326px; }
+.btn.off { color: var(--wow-grey); border: 1px solid #5a5a5a; background: linear-gradient(#3a3a3a, #222); }
+
+.sp-msg { margin: 30px auto 0; width: 560px; text-align: center; color: #d8d8d8; font-size: 13px; line-height: 1.5; padding: 18px; border: 1px dashed #444; background: rgba(255,255,255,.03); }
+.sp-msg .t { color: var(--wow-gold); font-size: 15px; display: block; margin-bottom: 6px; }
+.sp-warn { margin: 8px 16px 0; padding: 8px 12px; border-left: 3px solid var(--wow-red); background: rgba(160, 20, 10, .25); color: #ffd2c8; font-size: 12px; }
+.sp-warn b { color: var(--wow-red); font-weight: normal; }
+</style>
+</head>
+<body>
+<h1>stockpile — fenêtre de l'addon Stockpile</h1>
+<p class="intro">Maquette statique de la fenêtre, reproduite d'après la capture d'écran fournie (même disposition, mêmes textes, mêmes chiffres). Taille fixe 1036 × 600 px, échelle de l'UI à 1 : pas de largeur mobile pour un addon WoW. Textes de l'addon en anglais. Les icônes d'objets sont des pastilles colorées à la place des vraies icônes du jeu.</p>
+
+<!-- ============ 1. SELL ============ -->
+<section class="plate">
+  <h2>1. Onglet Sell (la capture d'écran)</h2>
+  <p>Avant le premier jour de vente. Deux lignes ont une action due (barre orange) : Dreamfoil et Greater Fire Protection Potion ont dépassé +50 %, un tiers est à vendre, mais il est à la banque, d'où « Fetch N from the bank ». Rien n'est à poster dans les sacs : le bouton de droite est grisé, « Nothing to sell now ». Le titre (nom et dates du stock) s'édite d'un clic. Survol d'une ligne : infobulle de détail (non dessinée).</p>
+  <div class="scene">
+  <div class="sp">
+    <div class="sp-head">
+      <span class="sp-name">Stockpile</span><span class="sp-sub">Raid opening, 9-10 Dec 2026</span>
+      <div class="sp-tabs"><span class="sp-tab">Buy</span><span class="sp-tab on">Sell</span></div>
+      <span class="sp-close">×</span>
+    </div>
+    <div class="sp-cards">
+      <div class="sp-card"><div class="lbl">Invested</div><div class="val">2,611<i class="cg">g</i></div><div class="note">12 kinds of goods</div></div>
+      <div class="sp-card"><div class="lbl">Sells for, at today's prices</div><div class="val">3,275<i class="cg">g</i></div><div class="note">3112<i class="cg">g</i> 14<i class="cs">s</i> reaches you after the 5% cut</div></div>
+      <div class="sp-card"><div class="lbl">Profit if sold now</div><div class="val up">+500<i class="cg">g</i> 32<i class="cs">s</i><span class="pct">+19%</span></div><div class="note">after the cut, against what you paid</div></div>
+      <div class="sp-card"><div class="lbl">Next step</div><div class="val">Hold</div><div class="note">first selling day Mon 07 Dec, in 4 days</div></div>
+    </div>
+    <div class="sp-plan"><span class="k">Selling plan:</span> a third from 07 Dec, two thirds from 10 Dec, the rest from 14 Dec, all out by 16 Dec<span class="gap"></span><span class="k">Early:</span> up 50% sells a third<span class="gap"></span><span class="k">Stop:</span> down 15% and still falling sells all</div>
+    <table class="sp-t">
+      <tr><th class="l" style="padding-left:30px">Item</th><th>Held</th><th>Paid each</th><th>Price now</th><th>Today</th><th>Break-even</th><th>Worth now</th><th>Profit</th><th>%</th><th class="l">What to do</th></tr>
+      <tr class="row due"><td class="l item"><span class="bar"></span><span class="ic herb"></span><span class="q1">Dreamfoil</span></td><td>523</td><td>22<i class="cs">s</i> 67<i class="cc">c</i></td><td>43<i class="cs">s</i> 00<i class="cc">c</i></td><td class="down">-18%</td><td>23<i class="cs">s</i> 87<i class="cc">c</i></td><td>213<i class="cg">g</i> 59<i class="cs">s</i></td><td class="up">+95<i class="cg">g</i> 01<i class="cs">s</i></td><td class="up">+80%</td><td class="l act">Fetch 174 from the bank</td></tr>
+      <tr class="row"><td class="l item"><span class="bar"></span><span class="ic fire"></span><span class="q1">Elemental Fire</span></td><td>110</td><td>64<i class="cs">s</i> 43<i class="cc">c</i></td><td>82<i class="cs">s</i> 95<i class="cc">c</i></td><td class="flat">+0%</td><td>67<i class="cs">s</i> 82<i class="cc">c</i></td><td>86<i class="cg">g</i> 67<i class="cs">s</i></td><td class="up">+15<i class="cg">g</i> 79<i class="cs">s</i></td><td class="up">+22%</td><td class="l hold">Hold</td></tr>
+      <tr class="row due"><td class="l item"><span class="bar"></span><span class="ic potr"></span><span class="q1">Greater Fire Protection Potion</span></td><td>60</td><td>95<i class="cs">s</i> 52<i class="cc">c</i></td><td>1<i class="cg">g</i> 52<i class="cs">s</i></td><td class="down">-1%</td><td>1<i class="cg">g</i> 00<i class="cs">s</i></td><td>87<i class="cg">g</i> 18<i class="cs">s</i></td><td class="up">+29<i class="cg">g</i> 86<i class="cs">s</i></td><td class="up">+52%</td><td class="l act">Fetch 20 from the bank</td></tr>
+      <tr class="row"><td class="l item"><span class="bar"></span><span class="ic potb"></span><span class="q1">Major Mana Potion</span></td><td>90</td><td>93<i class="cs">s</i> 08<i class="cc">c</i></td><td>1<i class="cg">g</i> 35<i class="cs">s</i></td><td class="down">-4%</td><td>97<i class="cs">s</i> 97<i class="cc">c</i></td><td>115<i class="cg">g</i> 58<i class="cs">s</i></td><td class="up">+31<i class="cg">g</i> 81<i class="cs">s</i></td><td class="up">+38%</td><td class="l hold">Hold</td></tr>
+      <tr class="row"><td class="l item"><span class="bar"></span><span class="ic weed"></span><span class="q1">Gromsblood</span></td><td>1289</td><td>36<i class="cs">s</i> 10<i class="cc">c</i></td><td>44<i class="cs">s</i> 37<i class="cc">c</i></td><td class="down">-26%</td><td>38<i class="cs">s</i> 00<i class="cc">c</i></td><td>543<i class="cg">g</i> 21<i class="cs">s</i></td><td class="up">+77<i class="cg">g</i> 84<i class="cs">s</i></td><td class="up">+17%</td><td class="l hold">Hold</td></tr>
+      <tr class="row"><td class="l item"><span class="bar"></span><span class="ic water"></span><span class="q1">Essence of Water</span></td><td>19</td><td>5<i class="cg">g</i> 62<i class="cs">s</i></td><td>7<i class="cg">g</i> 45<i class="cs">s</i></td><td class="flat">+0%</td><td>5<i class="cg">g</i> 92<i class="cs">s</i></td><td>134<i class="cg">g</i> 63<i class="cs">s</i></td><td class="up">+27<i class="cg">g</i> 76<i class="cs">s</i></td><td class="up">+26%</td><td class="l hold">Hold</td></tr>
+      <tr class="row"><td class="l item"><span class="bar"></span><span class="ic earth"></span><span class="q1">Elemental Earth</span></td><td>145</td><td>39<i class="cs">s</i> 84<i class="cc">c</i></td><td>55<i class="cs">s</i> 24<i class="cc">c</i></td><td class="flat">+0%</td><td>41<i class="cs">s</i> 94<i class="cc">c</i></td><td>76<i class="cg">g</i> 07<i class="cs">s</i></td><td class="up">+18<i class="cg">g</i> 30<i class="cs">s</i></td><td class="up">+32%</td><td class="l hold">Hold</td></tr>
+      <tr class="row"><td class="l item"><span class="bar"></span><span class="ic ess"></span><span class="q1">Greater Eternal Essence</span></td><td>30</td><td>3<i class="cg">g</i> 65<i class="cs">s</i></td><td>3<i class="cg">g</i> 99<i class="cs">s</i></td><td class="up">+4%</td><td>3<i class="cg">g</i> 85<i class="cs">s</i></td><td>113<i class="cg">g</i> 96<i class="cs">s</i></td><td class="up">+4<i class="cg">g</i> 17<i class="cs">s</i></td><td class="up">+4%</td><td class="l hold">Hold</td></tr>
+      <tr class="row"><td class="l item"><span class="bar"></span><span class="ic essl"></span><span class="q1">Lesser Eternal Essence</span></td><td>47</td><td>1<i class="cg">g</i> 22<i class="cs">s</i></td><td>1<i class="cg">g</i> 39<i class="cs">s</i></td><td class="up">+3%</td><td>1<i class="cg">g</i> 28<i class="cs">s</i></td><td>62<i class="cg">g</i> 21<i class="cs">s</i></td><td class="up">+4<i class="cg">g</i> 78<i class="cs">s</i></td><td class="up">+8%</td><td class="l hold">Hold</td></tr>
+      <tr class="row"><td class="l item"><span class="bar"></span><span class="ic leather"></span><span class="q1">Enchanted Leather</span></td><td>36</td><td>1<i class="cg">g</i> 58<i class="cs">s</i></td><td>1<i class="cg">g</i> 88<i class="cs">s</i></td><td class="up">+6%</td><td>1<i class="cg">g</i> 66<i class="cs">s</i></td><td>64<i class="cg">g</i> 37<i class="cs">s</i></td><td class="up">+7<i class="cg">g</i> 33<i class="cs">s</i></td><td class="up">+13%</td><td class="l hold">Hold</td></tr>
+      <tr class="row"><td class="l item"><span class="bar"></span><span class="ic crystal"></span><span class="q1">Arcane Crystal</span></td><td>100</td><td>10<i class="cg">g</i> 40<i class="cs">s</i></td><td>12<i class="cg">g</i> 97<i class="cs">s</i></td><td class="up">+6%</td><td>10<i class="cg">g</i> 94<i class="cs">s</i></td><td>1,232<i class="cg">g</i></td><td class="up">+192<i class="cg">g</i> 14<i class="cs">s</i></td><td class="up">+18%</td><td class="l hold">Hold</td></tr>
+      <tr class="row"><td class="l item"><span class="bar"></span><span class="ic lotus"></span><span class="q1">Black Lotus</span></td><td>23</td><td>16<i class="cg">g</i> 82<i class="cs">s</i></td><td>17<i class="cg">g</i> 50<i class="cs">s</i></td><td class="down">-3%</td><td>17<i class="cg">g</i> 71<i class="cs">s</i></td><td>382<i class="cg">g</i> 47<i class="cs">s</i></td><td class="down">-4<i class="cg">g</i> 51<i class="cs">s</i></td><td class="down">-1%</td><td class="l hold">Hold</td></tr>
+    </table>
+    <div class="sp-spacer"></div>
+    <div class="sp-total"><table><tr>
+      <td class="l" style="text-align:left"><span class="k">Total</span>&nbsp;&nbsp; 12 lines, paid 2,611<i class="cg">g</i></td>
+      <td style="width:110px">3,112<i class="cg">g</i></td><td style="width:100px" class="up">+500<i class="cg">g</i> 32<i class="cs">s</i></td><td style="width:60px" class="up">+19%</td>
+      <td style="width:190px;text-align:left">sells for 3,275<i class="cg">g</i></td></tr></table></div>
+    <div class="sp-foot">
+      <div class="sp-hint">Click a line to buy or post it. Point at a line for the detail.<br>Alt-click a Sell line: post all of it in your bags.</div>
+      <span class="btn red">Check prices</span>
+      <span class="btn off wide">Nothing to sell now</span>
+    </div>
+  </div>
+  </div>
+</section>
+
+<!-- ============ 2. BUY ============ -->
+<section class="plate">
+  <h2>2. Onglet Buy</h2>
+  <p>Proposition : les cartes et la ligne du plan restent celles du stock (identiques à l'onglet Sell). La table ne montre que les objets sous leur quantité cible, avec une colonne Target (cliquer la valeur pour la modifier : ici la cible de Dreamfoil en cours d'édition). « What to do » dit combien acheter (Held + achats = Target), toutes les lignes ont donc la barre orange. La ligne Total donne le coût des achats au prix du moment. Bouton de droite actif : « Buy action » (achète la première ligne due, comme « Post action » côté Sell).</p>
+  <div class="scene">
+  <div class="sp">
+    <div class="sp-head">
+      <span class="sp-name">Stockpile</span><span class="sp-sub">Raid opening, 9-10 Dec 2026</span>
+      <div class="sp-tabs"><span class="sp-tab on">Buy</span><span class="sp-tab">Sell</span></div>
+      <span class="sp-close">×</span>
+    </div>
+    <div class="sp-cards">
+      <div class="sp-card"><div class="lbl">Invested</div><div class="val">2,611<i class="cg">g</i></div><div class="note">12 kinds of goods</div></div>
+      <div class="sp-card"><div class="lbl">Sells for, at today's prices</div><div class="val">3,275<i class="cg">g</i></div><div class="note">3112<i class="cg">g</i> 14<i class="cs">s</i> reaches you after the 5% cut</div></div>
+      <div class="sp-card"><div class="lbl">Profit if sold now</div><div class="val up">+500<i class="cg">g</i> 32<i class="cs">s</i><span class="pct">+19%</span></div><div class="note">after the cut, against what you paid</div></div>
+      <div class="sp-card"><div class="lbl">Next step</div><div class="val">Hold</div><div class="note">first selling day Mon 07 Dec, in 4 days</div></div>
+    </div>
+    <div class="sp-plan"><span class="k">Selling plan:</span> a third from 07 Dec, two thirds from 10 Dec, the rest from 14 Dec, all out by 16 Dec<span class="gap"></span><span class="k">Early:</span> up 50% sells a third<span class="gap"></span><span class="k">Stop:</span> down 15% and still falling sells all</div>
+    <table class="sp-t">
+      <tr><th class="l" style="padding-left:30px">Item</th><th>Held</th><th>Target</th><th>Paid each</th><th>Price now</th><th>Today</th><th>Break-even</th><th>Worth now</th><th>Profit</th><th>%</th><th class="l">What to do</th></tr>
+      <tr class="row due edit-row"><td class="l item"><span class="bar"></span><span class="ic herb"></span><span class="q1">Dreamfoil</span></td><td>523</td><td><span class="tgt">600|</span></td><td>22<i class="cs">s</i> 67<i class="cc">c</i></td><td>43<i class="cs">s</i> 00<i class="cc">c</i></td><td class="down">-18%</td><td>23<i class="cs">s</i> 87<i class="cc">c</i></td><td>213<i class="cg">g</i> 59<i class="cs">s</i></td><td class="up">+95<i class="cg">g</i> 01<i class="cs">s</i></td><td class="up">+80%</td><td class="l act">Buy 77</td></tr>
+      <tr class="row due"><td class="l item"><span class="bar"></span><span class="ic fire"></span><span class="q1">Elemental Fire</span></td><td>110</td><td><span class="tgt">200</span></td><td>64<i class="cs">s</i> 43<i class="cc">c</i></td><td>82<i class="cs">s</i> 95<i class="cc">c</i></td><td class="flat">+0%</td><td>67<i class="cs">s</i> 82<i class="cc">c</i></td><td>86<i class="cg">g</i> 67<i class="cs">s</i></td><td class="up">+15<i class="cg">g</i> 79<i class="cs">s</i></td><td class="up">+22%</td><td class="l act">Buy 90</td></tr>
+      <tr class="row due"><td class="l item"><span class="bar"></span><span class="ic water"></span><span class="q1">Essence of Water</span></td><td>19</td><td><span class="tgt">40</span></td><td>5<i class="cg">g</i> 62<i class="cs">s</i></td><td>7<i class="cg">g</i> 45<i class="cs">s</i></td><td class="flat">+0%</td><td>5<i class="cg">g</i> 92<i class="cs">s</i></td><td>134<i class="cg">g</i> 63<i class="cs">s</i></td><td class="up">+27<i class="cg">g</i> 76<i class="cs">s</i></td><td class="up">+26%</td><td class="l act">Buy 21</td></tr>
+      <tr class="row due"><td class="l item"><span class="bar"></span><span class="ic lotus"></span><span class="q1">Black Lotus</span></td><td>23</td><td><span class="tgt">40</span></td><td>16<i class="cg">g</i> 82<i class="cs">s</i></td><td>17<i class="cg">g</i> 50<i class="cs">s</i></td><td class="down">-3%</td><td>17<i class="cg">g</i> 71<i class="cs">s</i></td><td>382<i class="cg">g</i> 47<i class="cs">s</i></td><td class="down">-4<i class="cg">g</i> 51<i class="cs">s</i></td><td class="down">-1%</td><td class="l act">Buy 17</td></tr>
+    </table>
+    <div class="sp-spacer"></div>
+    <div class="sp-total"><table><tr>
+      <td class="l" style="text-align:left"><span class="k">Total</span>&nbsp;&nbsp; 4 lines under target, 205 to buy</td>
+      <td style="width:110px">817<i class="cg">g</i> 36<i class="cs">s</i></td><td style="width:100px" class="up">+134<i class="cg">g</i> 05<i class="cs">s</i></td><td style="width:60px" class="up">+20%</td>
+      <td style="width:190px;text-align:left">costs 561<i class="cg">g</i> 72<i class="cs">s</i></td></tr></table></div>
+    <div class="sp-foot">
+      <div class="sp-hint">Click a line to buy it. Click a target to change it. Point at a line for the detail.<br>Shift-click an item link or drag an item in to track it. Right-click a line to stop tracking it.</div>
+      <span class="btn red">Check prices</span>
+      <span class="btn red wide">Buy action</span>
+    </div>
+  </div>
+  </div>
+</section>
+
+<!-- ============ 3. TSM MISSING ============ -->
+<section class="plate">
+  <h2>3. TSM absent</h2>
+  <p>TradeSkillMaster n'est pas chargé : pas de comptes multi-personnages ni de prix. Un bandeau rouge le dit sous le plan ; la liste suivie reste visible (noms seuls), tous les chiffres en « — », aucune action. Les deux boutons sont grisés, celui de droite dit « TSM needed ».</p>
+  <div class="scene">
+  <div class="sp">
+    <div class="sp-head">
+      <span class="sp-name">Stockpile</span><span class="sp-sub">Raid opening, 9-10 Dec 2026</span>
+      <div class="sp-tabs"><span class="sp-tab">Buy</span><span class="sp-tab on">Sell</span></div>
+      <span class="sp-close">×</span>
+    </div>
+    <div class="sp-cards">
+      <div class="sp-card"><div class="lbl">Invested</div><div class="val na">—</div><div class="note">12 kinds of goods</div></div>
+      <div class="sp-card"><div class="lbl">Sells for, at today's prices</div><div class="val na">—</div><div class="note">no prices without TSM</div></div>
+      <div class="sp-card"><div class="lbl">Profit if sold now</div><div class="val na">—</div><div class="note">no prices without TSM</div></div>
+      <div class="sp-card"><div class="lbl">Next step</div><div class="val">Hold</div><div class="note">first selling day Mon 07 Dec, in 4 days</div></div>
+    </div>
+    <div class="sp-plan"><span class="k">Selling plan:</span> a third from 07 Dec, two thirds from 10 Dec, the rest from 14 Dec, all out by 16 Dec<span class="gap"></span><span class="k">Early:</span> up 50% sells a third<span class="gap"></span><span class="k">Stop:</span> down 15% and still falling sells all</div>
+    <div class="sp-warn"><b>TradeSkillMaster is not loaded.</b> Stockpile reads counts on all your characters and auction prices from TSM. Enable TradeSkillMaster, then type /reload.</div>
+    <table class="sp-t">
+      <tr><th class="l" style="padding-left:30px">Item</th><th>Held</th><th>Paid each</th><th>Price now</th><th>Today</th><th>Break-even</th><th>Worth now</th><th>Profit</th><th>%</th><th class="l">What to do</th></tr>
+      <tr class="row"><td class="l item"><span class="bar"></span><span class="ic herb"></span><span class="q1">Dreamfoil</span></td><td class="na">—</td><td class="na">—</td><td class="na">—</td><td class="na">—</td><td class="na">—</td><td class="na">—</td><td class="na">—</td><td class="na">—</td><td class="l na">—</td></tr>
+      <tr class="row"><td class="l item"><span class="bar"></span><span class="ic fire"></span><span class="q1">Elemental Fire</span></td><td class="na">—</td><td class="na">—</td><td class="na">—</td><td class="na">—</td><td class="na">—</td><td class="na">—</td><td class="na">—</td><td class="na">—</td><td class="l na">—</td></tr>
+      <tr class="row"><td class="l item"><span class="bar"></span><span class="ic potr"></span><span class="q1">Greater Fire Protection Potion</span></td><td class="na">—</td><td class="na">—</td><td class="na">—</td><td class="na">—</td><td class="na">—</td><td class="na">—</td><td class="na">—</td><td class="na">—</td><td class="l na">—</td></tr>
+      <tr class="row"><td class="l item"><span class="bar"></span><span class="ic potb"></span><span class="q1">Major Mana Potion</span></td><td class="na">—</td><td class="na">—</td><td class="na">—</td><td class="na">—</td><td class="na">—</td><td class="na">—</td><td class="na">—</td><td class="na">—</td><td class="l na">—</td></tr>
+      <tr class="row"><td class="l item"><span class="bar"></span><span class="ic weed"></span><span class="q1">Gromsblood</span></td><td class="na">—</td><td class="na">—</td><td class="na">—</td><td class="na">—</td><td class="na">—</td><td class="na">—</td><td class="na">—</td><td class="na">—</td><td class="l na">—</td></tr>
+      <tr class="row"><td class="l item"><span class="bar"></span><span class="ic water"></span><span class="q1">Essence of Water</span></td><td class="na">—</td><td class="na">—</td><td class="na">—</td><td class="na">—</td><td class="na">—</td><td class="na">—</td><td class="na">—</td><td class="na">—</td><td class="l na">—</td></tr>
+      <tr class="row"><td class="l item"><span class="bar"></span><span class="ic earth"></span><span class="q1">Elemental Earth</span></td><td class="na">—</td><td class="na">—</td><td class="na">—</td><td class="na">—</td><td class="na">—</td><td class="na">—</td><td class="na">—</td><td class="na">—</td><td class="l na">—</td></tr>
+      <tr class="row"><td class="l item"><span class="bar"></span><span class="ic ess"></span><span class="q1">Greater Eternal Essence</span></td><td class="na">—</td><td class="na">—</td><td class="na">—</td><td class="na">—</td><td class="na">—</td><td class="na">—</td><td class="na">—</td><td class="na">—</td><td class="l na">—</td></tr>
+      <tr class="row"><td class="l item"><span class="bar"></span><span class="ic essl"></span><span class="q1">Lesser Eternal Essence</span></td><td class="na">—</td><td class="na">—</td><td class="na">—</td><td class="na">—</td><td class="na">—</td><td class="na">—</td><td class="na">—</td><td class="na">—</td><td class="l na">—</td></tr>
+      <tr class="row"><td class="l item"><span class="bar"></span><span class="ic leather"></span><span class="q1">Enchanted Leather</span></td><td class="na">—</td><td class="na">—</td><td class="na">—</td><td class="na">—</td><td class="na">—</td><td class="na">—</td><td class="na">—</td><td class="na">—</td><td class="l na">—</td></tr>
+    </table>
+    <div class="sp-spacer"></div>
+    <div class="sp-total"><table><tr>
+      <td class="l" style="text-align:left"><span class="k">Total</span>&nbsp;&nbsp; 12 lines, no prices</td>
+      <td style="width:110px" class="na">—</td><td style="width:100px" class="na">—</td><td style="width:60px" class="na">—</td>
+      <td style="width:190px;text-align:left" class="na">—</td></tr></table></div>
+    <div class="sp-foot">
+      <div class="sp-hint">Click a line to buy or post it. Point at a line for the detail.<br>Alt-click a Sell line: post all of it in your bags.</div>
+      <span class="btn off">Check prices</span>
+      <span class="btn off wide">TSM needed</span>
+    </div>
+  </div>
+  </div>
+</section>
+
+<!-- ============ 4. EMPTY ============ -->
+<section class="plate">
+  <h2>4. Liste suivie vide (nouveau stock)</h2>
+  <p>Aucun objet suivi. Le titre est montré en cours d'édition (clic sur le titre : nom et dates dans une seule zone de saisie, Entrée valide). Cartes à zéro, plan en attente de dates, message au centre qui dit comment ajouter un objet (shift-clic sur un lien d'objet avec la fenêtre ouverte, ou glisser un objet sur la fenêtre). Boutons grisés.</p>
+  <div class="scene">
+  <div class="sp">
+    <div class="sp-head">
+      <span class="sp-name">Stockpile</span><span class="sp-sub edit">New stockpile, 9-10 Dec 2026</span>
+      <div class="sp-tabs"><span class="sp-tab">Buy</span><span class="sp-tab on">Sell</span></div>
+      <span class="sp-close">×</span>
+    </div>
+    <div class="sp-cards">
+      <div class="sp-card"><div class="lbl">Invested</div><div class="val">0<i class="cg">g</i></div><div class="note">0 kinds of goods</div></div>
+      <div class="sp-card"><div class="lbl">Sells for, at today's prices</div><div class="val">0<i class="cg">g</i></div><div class="note">nothing to sell yet</div></div>
+      <div class="sp-card"><div class="lbl">Profit if sold now</div><div class="val na">—</div><div class="note">after the cut, against what you paid</div></div>
+      <div class="sp-card"><div class="lbl">Next step</div><div class="val">Add goods</div><div class="note">first selling day Mon 07 Dec, in 4 days</div></div>
+    </div>
+    <div class="sp-plan"><span class="k">Selling plan:</span> a third from 07 Dec, two thirds from 10 Dec, the rest from 14 Dec, all out by 16 Dec<span class="gap"></span><span class="k">Early:</span> up 50% sells a third<span class="gap"></span><span class="k">Stop:</span> down 15% and still falling sells all</div>
+    <table class="sp-t">
+      <tr><th class="l" style="padding-left:30px">Item</th><th>Held</th><th>Paid each</th><th>Price now</th><th>Today</th><th>Break-even</th><th>Worth now</th><th>Profit</th><th>%</th><th class="l">What to do</th></tr>
+    </table>
+    <div class="sp-msg"><span class="t">Nothing tracked yet</span>Shift-click an item link while this window is open, or drag an item from your bags onto it, to track it here.</div>
+    <div class="sp-spacer"></div>
+    <div class="sp-foot">
+      <div class="sp-hint">Click a line to buy or post it. Point at a line for the detail.<br>Alt-click a Sell line: post all of it in your bags.</div>
+      <span class="btn off">Check prices</span>
+      <span class="btn off wide">Nothing to sell now</span>
+    </div>
+  </div>
+  </div>
+</section>
+</body>
+</html>
