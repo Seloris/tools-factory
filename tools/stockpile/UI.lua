@@ -51,7 +51,6 @@ f:EnableMouse(true)
 f:EnableMouseWheel(true)
 f:RegisterForDrag("LeftButton")
 f:SetScript("OnDragStart", f.StartMoving)
-f:SetScript("OnDragStop", f.StopMovingOrSizing)
 f:Hide()
 tinsert(UISpecialFrames, "SeloStockpileFrame")
 
@@ -119,8 +118,59 @@ local function newCopyDialog(parent, width, title, hint)
   return d
 end
 
+-- Resize grip in a window's bottom-right corner, the game's own look: dragging it resizes the window between its default
+-- size (minW, minH) and the screen, its top-left corner staying put; a double-click restores the default size; onDone
+-- saves the size.
+local function newGrip(frame, minW, minH, onDone)
+  frame:SetResizable(true)
+  if frame.SetDontSavePosition then frame:SetDontSavePosition(true) end   -- the addon saves it, not the game's layout cache
+  local g = CreateFrame("Button", nil, frame)
+  g:SetSize(16, 16)
+  g:SetPoint("BOTTOMRIGHT", -1, 1)
+  g:SetFrameLevel(frame:GetFrameLevel() + 10)   -- over the footer buttons near the corner
+  g:SetNormalTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up")
+  g:SetHighlightTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Highlight")
+  g:SetPushedTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Down")
+  local function pinTopLeft()
+    local left, top = frame:GetLeft(), frame:GetTop()
+    frame:ClearAllPoints()
+    frame:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", left, top)
+  end
+  g:SetScript("OnMouseDown", function(_, button)
+    if button ~= "LeftButton" then return end
+    pinTopLeft()
+    -- up to the screen's right and bottom edges from the pinned corner (in the frame's units), never past the screen size
+    local maxW = min(UIParent:GetWidth(), UIParent:GetWidth() / frame:GetScale() - frame:GetLeft())
+    local maxH = min(UIParent:GetHeight(), frame:GetTop())
+    maxW, maxH = max(minW, maxW), max(minH, maxH)
+    if frame.SetResizeBounds then
+      frame:SetResizeBounds(minW, minH, maxW, maxH)
+    else
+      frame:SetMinResize(minW, minH)
+      frame:SetMaxResize(maxW, maxH)
+    end
+    frame:StartSizing("BOTTOMRIGHT")
+  end)
+  g:SetScript("OnMouseUp", function()
+    frame:StopMovingOrSizing()
+    onDone()
+  end)
+  g:SetScript("OnDoubleClick", function()
+    pinTopLeft()
+    frame:SetSize(minW, minH)
+    onDone()
+  end)
+  return g
+end
+
+-- A saved size { w, h }, kept between the default size and the screen's.
+local function fitSize(saved, minW, minH)
+  return max(minW, min(saved[1], UIParent:GetWidth())), max(minH, min(saved[2], UIParent:GetHeight()))
+end
+
 -- for the shopping list window (Shopping.lua)
-ns.ui = { text = text, fill = fill, itemLabel = itemLabel, chat = chat, newCopyDialog = newCopyDialog }
+ns.ui = { text = text, fill = fill, itemLabel = itemLabel, chat = chat, newCopyDialog = newCopyDialog, newGrip = newGrip,
+  fitSize = fitSize }
 
 -- Band gauge: buy zone (green), sell zone (gold), price now (white tick), market value (thin blue line).
 local function newGauge(parent, w, h)
@@ -214,7 +264,7 @@ local badge, flipBadge = newBadge(tabs.deals), newBadge(tabs.flip)
 
 -- The four cards: Buy now, Sell now, Profit waiting, Stock on Deals and Goods; the two houses, Rules, Flips on Flip.
 local cards = {}
-local CARD_W = (W - 32 - 30) / 4
+local CARD_W = (W - 32 - 30) / 4   -- follows the window's width (relayout)
 for i = 1, 4 do
   local c = CreateFrame("Frame", nil, f)
   c:SetSize(CARD_W, 66)
@@ -301,7 +351,8 @@ rulesPanel:Hide()
 
 local warn = CreateFrame("Frame", nil, f)
 warn:SetPoint("TOPLEFT", 16, -116)
-warn:SetSize(W - 32, 32)
+warn:SetPoint("TOPRIGHT", -16, -116)
+warn:SetHeight(32)
 fill(warn, "BACKGROUND", 0.63, 0.08, 0.04, 0.25):SetAllPoints()
 local warnBar = fill(warn, "ARTWORK", 1, 0.29, 0.29)
 warnBar:SetPoint("TOPLEFT")
@@ -313,7 +364,7 @@ warnText:SetText(L.tsmMissing)
 
 -- The top of the tab's content: under the cards, or under the TSM banner.
 local content = CreateFrame("Frame", nil, f)
-content:SetSize(W - 32, 1)
+content:SetHeight(1)
 
 local function onDrop()
   local kind, id = GetCursorInfo()
@@ -341,7 +392,7 @@ emptyText:SetText(L.emptyText)
 -- Category header row of a table: a click folds or unfolds the category (ns.toggleFold).
 local function newHead(parent, height)
   local h = CreateFrame("Button", nil, parent)
-  h:SetSize(parent:GetWidth(), height)
+  h:SetHeight(height)
   fill(h, "BACKGROUND", 1, 1, 1, 0.07):SetAllPoints()
   fill(h, "HIGHLIGHT", 1, 1, 1, 0.05):SetAllPoints()
   h.label = text(h, "GameFontNormal")
@@ -388,13 +439,73 @@ end
 
 -- Deals tab: Buy now | Sell now ---------------------------------------------------
 
-local COL_W = (W - 32 - 14) / 2
+-- COL_W, dealsShown (cards a column holds) and rowsShown (lines a table holds) follow the window's size (relayout); the
+-- cards and lines are made as they are first needed.
+local COL_W, dealsShown, rowsShown = (W - 32 - 14) / 2, DEALS, ROWS
+
+local function newDeal(col)
+  local kind, color = col.kind, col.color
+  local d = CreateFrame("Button", nil, col)
+  d:SetHeight(DEAL_H)
+  fill(d, "BACKGROUND", 1, 1, 1, 0.04):SetAllPoints()
+  local edge = fill(d, "ARTWORK", color[1], color[2], color[3])
+  edge:SetPoint("TOPLEFT")
+  edge:SetPoint("BOTTOMLEFT")
+  edge:SetWidth(3)
+  d.icon = d:CreateTexture(nil, "ARTWORK")
+  d.icon:SetSize(16, 16)
+  d.icon:SetPoint("TOPLEFT", 10, -5)
+  d.name = text(d, "GameFontHighlight")
+  d.name:SetPoint("LEFT", d.icon, "RIGHT", 6, 0)
+  d.qty = text(d, "GameFontNormal", "RIGHT")
+  d.qty:SetPoint("TOPRIGHT", -122, -7)
+  d.qty:SetTextColor(color[1], color[2], color[3])
+  d.mk = text(d, "GameFontHighlightSmall", "RIGHT")   -- the market indicator, left of the quantity
+  d.mk:SetPoint("RIGHT", d.qty, "LEFT", -10, 0)
+  d.gauge = newGauge(d, 110, 8)
+  d.gauge:SetPoint("TOPLEFT", 10, -27)
+  d.price = text(d, "GameFontHighlightSmall")
+  d.price:SetPoint("LEFT", d.gauge, "RIGHT", 8, 0)
+  d.info = text(d, "GameFontHighlightSmall")
+  d.info:SetPoint("TOPLEFT", 10, -41)
+  d.meter = newMeter(d)
+  d.meter:SetPoint("LEFT", d.info, "RIGHT", 6, 0)
+  d.go = CreateFrame("Button", nil, d, "UIPanelButtonTemplate")
+  d.go:SetSize(104, 22)
+  d.go:SetPoint("TOPRIGHT", -8, -8)
+  d.gain = text(d, "GameFontHighlightSmall", "CENTER")
+  d.gain:SetPoint("TOP", d.go, "BOTTOM", 0, -4)
+  d.go:SetScript("OnClick", function() ns.act(d.r) end)
+  if kind == "sell" then   -- how many to post, beside Post
+    d.qty:SetPoint("TOPRIGHT", -164, -7)
+    d.info:SetPoint("TOPRIGHT", -126, -41)   -- clear of the gain under Post
+    d.box = CreateFrame("EditBox", nil, d, "InputBoxTemplate")
+    d.box:SetSize(36, 18)
+    d.box:SetPoint("RIGHT", d.go, "LEFT", -10, 0)
+    d.box:SetAutoFocus(false)
+    d.box:SetNumeric(true)
+    d.box:SetMaxLetters(5)
+    d.box:SetJustifyH("RIGHT")
+    d.box:SetFontObject(GameFontHighlightSmall)
+    d.box:SetScript("OnTextChanged", function(self, user) if user then ns.typeBatch(d.r, self:GetText()) end end)
+    d.box:SetScript("OnEnterPressed", d.box.ClearFocus)
+    d.box:SetScript("OnEscapePressed", d.box.ClearFocus)
+    d.box:SetScript("OnEditFocusLost", function() ns.render() end)
+  end
+  d:SetScript("OnEnter", function(self) ns.showTip(self, self.r) end)
+  d:SetScript("OnLeave", GameTooltip_Hide)
+  d:SetScript("OnReceiveDrag", onDrop)
+  col.cards[#col.cards + 1] = d
+  return d
+end
+
 local columns = {}
 for i, kind in ipairs({ "buy", "sell" }) do
   local col = CreateFrame("Frame", nil, f)
   col:SetSize(COL_W, 24 + DEALS * (DEAL_H + 6))
   col:SetPoint("TOPLEFT", content, "TOPLEFT", (i - 1) * (COL_W + 14), 0)
   local color = kind == "buy" and C_BUY or C_SELL
+  col.kind, col.color = kind, color
   local t = text(col, "GameFontNormal")
   t:SetPoint("TOPLEFT", 0, 0)
   t:SetText(kind == "buy" and L.colBuy or L.colSell)
@@ -411,64 +522,10 @@ for i, kind in ipairs({ "buy", "sell" }) do
   line:SetPoint("TOPRIGHT", 0, -18)
   line:SetHeight(1)
   col.empty = text(col, "GameFontDisable", "CENTER")
-  col.empty:SetPoint("TOP", 0, -44)
-  col.empty:SetWidth(COL_W - 20)
+  col.empty:SetPoint("TOPLEFT", 10, -44)
+  col.empty:SetPoint("TOPRIGHT", -10, -44)
   col.empty:SetWordWrap(true)
   col.cards = {}
-  for j = 1, DEALS do
-    local d = CreateFrame("Button", nil, col)
-    d:SetSize(COL_W, DEAL_H)
-    d:SetPoint("TOPLEFT", 0, -24 - (j - 1) * (DEAL_H + 6))
-    fill(d, "BACKGROUND", 1, 1, 1, 0.04):SetAllPoints()
-    local edge = fill(d, "ARTWORK", color[1], color[2], color[3])
-    edge:SetPoint("TOPLEFT")
-    edge:SetPoint("BOTTOMLEFT")
-    edge:SetWidth(3)
-    d.icon = d:CreateTexture(nil, "ARTWORK")
-    d.icon:SetSize(16, 16)
-    d.icon:SetPoint("TOPLEFT", 10, -5)
-    d.name = text(d, "GameFontHighlight")
-    d.name:SetPoint("LEFT", d.icon, "RIGHT", 6, 0)
-    d.qty = text(d, "GameFontNormal", "RIGHT")
-    d.qty:SetPoint("TOPRIGHT", -122, -7)
-    d.qty:SetTextColor(color[1], color[2], color[3])
-    d.mk = text(d, "GameFontHighlightSmall", "RIGHT")   -- the market indicator, left of the quantity
-    d.mk:SetPoint("RIGHT", d.qty, "LEFT", -10, 0)
-    d.gauge = newGauge(d, 110, 8)
-    d.gauge:SetPoint("TOPLEFT", 10, -27)
-    d.price = text(d, "GameFontHighlightSmall")
-    d.price:SetPoint("LEFT", d.gauge, "RIGHT", 8, 0)
-    d.info = text(d, "GameFontHighlightSmall")
-    d.info:SetPoint("TOPLEFT", 10, -41)
-    d.meter = newMeter(d)
-    d.meter:SetPoint("LEFT", d.info, "RIGHT", 6, 0)
-    d.go = CreateFrame("Button", nil, d, "UIPanelButtonTemplate")
-    d.go:SetSize(104, 22)
-    d.go:SetPoint("TOPRIGHT", -8, -8)
-    d.gain = text(d, "GameFontHighlightSmall", "CENTER")
-    d.gain:SetPoint("TOP", d.go, "BOTTOM", 0, -4)
-    d.go:SetScript("OnClick", function() ns.act(d.r) end)
-    if kind == "sell" then   -- how many to post, beside Post
-      d.qty:SetPoint("TOPRIGHT", -164, -7)
-      d.info:SetWidth(COL_W - 136)   -- clear of the gain under Post
-      d.box = CreateFrame("EditBox", nil, d, "InputBoxTemplate")
-      d.box:SetSize(36, 18)
-      d.box:SetPoint("RIGHT", d.go, "LEFT", -10, 0)
-      d.box:SetAutoFocus(false)
-      d.box:SetNumeric(true)
-      d.box:SetMaxLetters(5)
-      d.box:SetJustifyH("RIGHT")
-      d.box:SetFontObject(GameFontHighlightSmall)
-      d.box:SetScript("OnTextChanged", function(self, user) if user then ns.typeBatch(d.r, self:GetText()) end end)
-      d.box:SetScript("OnEnterPressed", d.box.ClearFocus)
-      d.box:SetScript("OnEscapePressed", d.box.ClearFocus)
-      d.box:SetScript("OnEditFocusLost", function() ns.render() end)
-    end
-    d:SetScript("OnEnter", function(self) ns.showTip(self, self.r) end)
-    d:SetScript("OnLeave", GameTooltip_Hide)
-    d:SetScript("OnReceiveDrag", onDrop)
-    col.cards[j] = d
-  end
   col.heads = newHeads(col, 20)
   columns[kind] = col
 end
@@ -476,8 +533,9 @@ end
 -- Deals, at the faction auction house: the next batch to post, or why nothing is due; the columns move down under it.
 local NEXT_H = 34
 local nextBar = CreateFrame("Frame", nil, f)
-nextBar:SetSize(W - 32, NEXT_H - 6)
+nextBar:SetHeight(NEXT_H - 6)
 nextBar:SetPoint("TOPLEFT", content, "TOPLEFT")
+nextBar:SetPoint("TOPRIGHT", content, "TOPRIGHT")
 fill(nextBar, "BACKGROUND", C_SELL[1], C_SELL[2], C_SELL[3], 0.08):SetAllPoints()
 nextBar.go = CreateFrame("Button", nil, nextBar, "UIPanelButtonTemplate")
 nextBar.go:SetSize(480, 24)
@@ -488,12 +546,13 @@ nextBar.note:SetPoint("LEFT", 10, 0)
 nextBar:Hide()
 
 local strip = CreateFrame("Frame", nil, f)
-strip:SetSize(W - 32, 22)
+strip:SetHeight(22)
 strip:SetPoint("BOTTOMLEFT", 16, 48)
+strip:SetPoint("BOTTOMRIGHT", -16, 48)
 fill(strip, "BACKGROUND", 1, 1, 1, 0.03):SetAllPoints()
 local stripText = text(strip, "GameFontHighlightSmall")
 stripText:SetPoint("LEFT", 10, 0)
-stripText:SetWidth(W - 52)
+stripText:SetPoint("RIGHT", -10, 0)
 local stripSkip = text(strip, "GameFontHighlightSmall", "RIGHT")   -- Flip: the items left out, by rule
 stripSkip:SetPoint("RIGHT", -10, 0)
 
@@ -505,32 +564,57 @@ local COLS = { { "item", 198, "LEFT" }, { "stock", 140 }, { "buy", 75 }, { "pric
 local HEADERS = { item = L.colItem, stock = L.colStock, buy = GREEN .. L.colBuyUnder .. "|r", price = L.colPrice,
   sell = GOLD .. L.colSellOver .. "|r", gauge = L.colGauge, signal = L.colSignal, market = L.colMarket, paid = L.colPaid,
   profit = L.colProfit }
-local COLX = {}
+local function widthOf(cols)
+  local total = 0
+  for _, col in ipairs(cols) do total = total + col[2] end
+  return total
+end
+local COLX = {}   -- each column's left edge, from the row's right edge
 do
-  local x = 0
+  local x = -widthOf(COLS)
   for _, col in ipairs(COLS) do COLX[col[1]] = x; x = x + col[2] end
 end
 
-local goods = CreateFrame("Frame", nil, f)
-goods:SetSize(W - 32, 20 + ROWS * ROW_H)
-goods:SetPoint("TOPLEFT", content, "TOPLEFT")
+-- A table under the content's top, as wide as the window; its height follows rowsShown (relayout).
+local function newTableFrame()
+  local t = CreateFrame("Frame", nil, f)
+  t:SetHeight(20 + ROWS * ROW_H)
+  t:SetPoint("TOPLEFT", content, "TOPLEFT")
+  t:SetPoint("TOPRIGHT", content, "TOPRIGHT")
+  return t
+end
 
--- Lays the columns on a row-like frame: each cell inset 6 px, the item name after the bar and the icon.
+-- A table's line or category header: the full width of its anchor, under it.
+local function spanBelow(frame, anchor, y, height)
+  frame:SetHeight(height)
+  frame:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", 0, y)
+  frame:SetPoint("TOPRIGHT", anchor, "BOTTOMRIGHT", 0, y)
+end
+
+local goods = newTableFrame()
+
+-- Lays the columns on a row-like frame from its right edge, each cell inset 6 px; the item name (the first column),
+-- after the bar and the icon, takes the width the window gains.
 local function layout(frame, cells, cols)
-  local x = 0
+  local x = -widthOf(cols)
   for _, col in ipairs(cols) do
     local key, width, justify = col[1], col[2], col[3]
-    local inset = key == "item" and 30 or 6
-    cells[key]:SetPoint("LEFT", frame, "LEFT", x + inset, 0)
-    cells[key]:SetWidth(width - inset - 6)
+    if key == "item" then
+      cells[key]:SetPoint("LEFT", frame, "LEFT", 30, 0)
+      cells[key]:SetPoint("RIGHT", frame, "RIGHT", x + width - 6, 0)
+    else
+      cells[key]:SetPoint("LEFT", frame, "RIGHT", x + 6, 0)
+      cells[key]:SetWidth(width - 12)
+    end
     cells[key]:SetJustifyH(justify or "RIGHT")
     x = x + width
   end
 end
 
 local header = CreateFrame("Frame", nil, goods)
-header:SetSize(W - 32, 20)
+header:SetHeight(20)
 header:SetPoint("TOPLEFT")
+header:SetPoint("TOPRIGHT")
 local headerCells = {}
 for key, label in pairs(HEADERS) do
   headerCells[key] = text(header, "GameFontDisableSmall")
@@ -540,10 +624,9 @@ layout(header, headerCells, COLS)
 sortHead(headerCells.profit, "goods")
 
 local rows = {}
-for i = 1, ROWS do
+local function newRow(i)
   local row = CreateFrame("Button", nil, goods)
-  row:SetSize(W - 32, ROW_H)
-  row:SetPoint("TOPLEFT", header, "BOTTOMLEFT", 0, -(i - 1) * ROW_H)
+  spanBelow(row, header, -(i - 1) * ROW_H, ROW_H)
   row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
   fill(row, "HIGHLIGHT", 1, 1, 1, 0.05):SetAllPoints()
   row.bar = row:CreateTexture(nil, "ARTWORK")
@@ -559,12 +642,12 @@ for i = 1, ROWS do
   row.cells.stock:SetFontObject(GameFontHighlightSmall)
   row.cells.stock:SetWidth(140 - 12 - 62)
   row.meter = newMeter(row)
-  row.meter:SetPoint("LEFT", row, "LEFT", COLX.stock + 140 - 62, 0)
+  row.meter:SetPoint("LEFT", row, "RIGHT", COLX.stock + 140 - 62, 0)
   row.gauge = newGauge(row, 150, 10)
-  row.gauge:SetPoint("LEFT", row, "LEFT", COLX.gauge + 5, 0)
+  row.gauge:SetPoint("LEFT", row, "RIGHT", COLX.gauge + 5, 0)
   row.pill = fill(row, "BORDER", 1, 1, 1)
   row.pill:SetSize(80, 18)
-  row.pill:SetPoint("LEFT", row, "LEFT", COLX.signal + 10, 0)
+  row.pill:SetPoint("LEFT", row, "RIGHT", COLX.signal + 10, 0)
   row:SetScript("OnReceiveDrag", onDrop)
   row:SetScript("OnClick", function(self, button)
     if GetCursorInfo() then return onDrop() end
@@ -572,7 +655,7 @@ for i = 1, ROWS do
   end)
   row:SetScript("OnEnter", function(self) ns.showTip(self, self.r) end)
   row:SetScript("OnLeave", GameTooltip_Hide)
-  rows[i] = row
+  return row
 end
 local heads = newHeads(goods, ROW_H)
 
@@ -583,12 +666,11 @@ local FCOLS = { { "item", 230, "LEFT" }, { "bw", 140 }, { "target", 115 }, { "av
 local FHEAD = { item = L.colItem, bw = L.colBw, target = L.colTarget, avg = L.colAvg, sold = L.colSold, market = L.colMarket,
   each = L.colEach, pct = L.colPct, n = L.colN, total = L.colTotal }
 
-local flips = CreateFrame("Frame", nil, f)
-flips:SetSize(W - 32, 20 + ROWS * ROW_H)
-flips:SetPoint("TOPLEFT", content, "TOPLEFT")
+local flips = newTableFrame()
 local flipHeader = CreateFrame("Frame", nil, flips)
-flipHeader:SetSize(W - 32, 20)
+flipHeader:SetHeight(20)
 flipHeader:SetPoint("TOPLEFT")
+flipHeader:SetPoint("TOPRIGHT")
 local flipHeaderCells = {}
 for key, label in pairs(FHEAD) do
   flipHeaderCells[key] = text(flipHeader, "GameFontDisableSmall")
@@ -597,14 +679,13 @@ end
 layout(flipHeader, flipHeaderCells, FCOLS)
 sortHead(flipHeaderCells.total, "flip")
 -- The item column also holds the shopping list's checkbox, before the icon.
-local function shiftItem(cell) cell:SetPoint("LEFT", cell:GetParent(), "LEFT", 52, 0); cell:SetWidth(230 - 58) end
+local function shiftItem(cell) cell:SetPoint("LEFT", cell:GetParent(), "LEFT", 52, 0) end
 shiftItem(flipHeaderCells.item)
 
 local flipRows = {}
-for i = 1, ROWS do
+local function newFlipRow(i)
   local row = CreateFrame("Button", nil, flips)
-  row:SetSize(W - 32, ROW_H)
-  row:SetPoint("TOPLEFT", flipHeader, "BOTTOMLEFT", 0, -(i - 1) * ROW_H)
+  spanBelow(row, flipHeader, -(i - 1) * ROW_H, ROW_H)
   fill(row, "HIGHLIGHT", 1, 1, 1, 0.05):SetAllPoints()
   local bar = fill(row, "ARTWORK", C_BUY[1], C_BUY[2], C_BUY[3])
   bar:SetSize(4, 18)
@@ -623,7 +704,7 @@ for i = 1, ROWS do
   row:SetScript("OnClick", function(self) ns.flipClick(self.r) end)
   row:SetScript("OnEnter", function(self) ns.flipTip(self, self.r) end)
   row:SetScript("OnLeave", GameTooltip_Hide)
-  flipRows[i] = row
+  return row
 end
 local flipHeads = newHeads(flips, ROW_H)
 
@@ -635,11 +716,10 @@ footLine:SetPoint("BOTTOMRIGHT", -16, 40)
 footLine:SetHeight(1)
 local hint = text(f, "GameFontHighlightSmall")
 hint:SetPoint("BOTTOMLEFT", 16, 10)
-hint:SetWidth(W - 32 - 180)
 hint:SetWordWrap(true)
 local checkButton = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
 checkButton:SetSize(156, 24)
-checkButton:SetPoint("BOTTOMRIGHT", -16, 10)
+checkButton:SetPoint("BOTTOMRIGHT", -18, 10)   -- clear of the resize grip
 local tsmButton = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
 tsmButton:SetSize(156, 24)
 tsmButton:SetPoint("RIGHT", checkButton, "LEFT", -8, 0)
@@ -989,19 +1069,20 @@ end
 
 local function grouped(key, list) return Core.group(list, categoryOf, db.folded[key]) end
 
--- Goods and Flip: the grouped list from the scroll offset, a category header taking a row's slot.
-local function fillTable(key, list, slots, slotHeads, anchor, fillOne)
+-- Goods and Flip: the grouped list from the scroll offset on rowsShown lines, a category header taking a line's slot.
+local function fillTable(key, list, slots, newSlot, slotHeads, anchor, fillOne)
   local shown = grouped(key, list)
-  state.offset = max(0, min(state.offset, #shown - ROWS))
+  state.offset = max(0, min(state.offset, #shown - rowsShown))
   for _, h in ipairs(slotHeads) do h:Hide() end
+  for i = #slots + 1, rowsShown do slots[i] = newSlot(i) end
   local used = 0
   for i, row in ipairs(slots) do
-    local e = shown[i + state.offset]
+    local e = i <= rowsShown and shown[i + state.offset] or nil
     row:SetShown(e ~= nil and not e.header)
     if e and e.header then
       used = used + 1
       slotHeads[used]:ClearAllPoints()
-      slotHeads[used]:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", 0, -(i - 1) * ROW_H)
+      spanBelow(slotHeads[used], anchor, -(i - 1) * ROW_H, ROW_H)
       fillHead(slotHeads[used], key, e)
     elseif e then
       fillOne(row, e)
@@ -1010,16 +1091,16 @@ local function fillTable(key, list, slots, slotHeads, anchor, fillOne)
 end
 
 -- Deals: a column's headers (20 px) and cards stacked from the scroll offset while they fit.
-local DEALS_BOTTOM = -(24 + DEALS * (DEAL_H + 6))
 local function fillColumn(col, key, shown)
+  local bottom = -(24 + dealsShown * (DEAL_H + 6))
   for _, h in ipairs(col.heads) do h:Hide() end
   for _, d in ipairs(col.cards) do d:Hide() end
   local y, cards, used = -24, 0, 0
   for i = state.offset + 1, #shown do
     local e = shown[i]
     local h = e.header and 20 or DEAL_H
-    if y - h < DEALS_BOTTOM or (not e.header and cards == DEALS) then break end
-    if e.header and not db.folded[key][e.header] and (y - 22 - DEAL_H < DEALS_BOTTOM or cards == DEALS) then break end   -- no header alone at the bottom
+    if y - h < bottom or (not e.header and cards == dealsShown) then break end
+    if e.header and not db.folded[key][e.header] and (y - 22 - DEAL_H < bottom or cards == dealsShown) then break end   -- no header alone at the bottom
     local frame
     if e.header then
       used = used + 1
@@ -1027,12 +1108,13 @@ local function fillColumn(col, key, shown)
       fillHead(frame, key, e)
     else
       cards = cards + 1
-      frame = col.cards[cards]
+      frame = col.cards[cards] or newDeal(col)
       fillDeal(frame, e)
       frame:Show()
     end
     frame:ClearAllPoints()
     frame:SetPoint("TOPLEFT", 0, y)
+    frame:SetPoint("TOPRIGHT", 0, y)
     y = y - h - (e.header and 2 or 6)
   end
 end
@@ -1045,6 +1127,25 @@ end
 function ns.cycleSort(key)
   db.sort[key] = Core.nextSort(db.sort[key])
   ns.render()
+end
+
+-- The window's size: the cards and the Deals columns share its width, the tables and the columns hold more lines in
+-- its height.
+local function relayout()
+  local w, h = f:GetSize()
+  CARD_W = (w - 32 - 30) / 4
+  for i, c in ipairs(cards) do
+    c:SetWidth(CARD_W)
+    c:SetPoint("TOPLEFT", 16 + (i - 1) * (CARD_W + 10), -42)
+    c.note:SetWidth(CARD_W - 20)
+    c.prog:SetWidth(CARD_W - 24)
+  end
+  COL_W = (w - 32 - 14) / 2
+  rowsShown = ROWS + floor((h - H) / ROW_H)
+  dealsShown = DEALS + floor((h - H) / (DEAL_H + 6))
+  for _, col in pairs(columns) do col:SetSize(COL_W, 24 + dealsShown * (DEAL_H + 6)) end
+  goods:SetHeight(20 + rowsShown * ROW_H)
+  flips:SetHeight(20 + rowsShown * ROW_H)
 end
 
 function ns.render()
@@ -1068,13 +1169,14 @@ function ns.render()
   warn:SetShown(not tsm)
   content:ClearAllPoints()
   content:SetPoint("TOPLEFT", 16, tsm and -118 or -158)
+  content:SetPoint("TOPRIGHT", -16, tsm and -118 or -158)
   empty:SetShown(emptyPanel(onFlip, tsm, n))
 
   paintSortHeads()
   local buys, sells = Core.sortBy(deals("buy"), "gain", db.sort.buy), Core.sortBy(deals("sell"), "gain", db.sort.sell)
   local showDeals = onDeals and n > 0
   local buyShown, sellShown = grouped("buy", buys), grouped("sell", sells)
-  if onDeals then state.offset = max(0, min(state.offset, max(#buyShown, #sellShown) - DEALS)) end
+  if onDeals then state.offset = max(0, min(state.offset, max(#buyShown, #sellShown) - dealsShown)) end
   local barShown = showDeals and tsm and state.house == UnitFactionGroup("player")
   nextBar:SetShown(barShown)
   if barShown then fillNext(sells) end
@@ -1099,11 +1201,14 @@ function ns.render()
   end
 
   goods:SetShown(state.tab == "goods" and n > 0)
-  if state.tab == "goods" then fillTable("goods", Core.sortBy(list, "profit", db.sort.goods), rows, heads, header, fillRow) end
+  if state.tab == "goods" then
+    fillTable("goods", Core.sortBy(list, "profit", db.sort.goods), rows, newRow, heads, header, fillRow)
+  end
 
   flips:SetShown(onFlip and #flip.list > 0)
   if onFlip then
-    fillTable("flip", Core.sortBy(flip.list, "total", db.sort.flip), flipRows, flipHeads, flipHeader, fillFlipRow)
+    fillTable("flip", Core.sortBy(flip.list, "total", db.sort.flip), flipRows, newFlipRow, flipHeads, flipHeader,
+      fillFlipRow)
     local p = Scan.running() and scanPct(state.scanning)
     local last, rescanning = state.house and scans()[state.house], Scan.rescanning()
     tsmButton:Hide()
@@ -1113,7 +1218,7 @@ function ns.render()
     rescanButton:SetEnabled(rescanning or (last ~= nil and not Scan.running()))
     rescanButton:SetText(rescanning and L.rescanStop or L.rescan)
     rescanButton.tip = (state.house and not last) and L.rescanNone or L.rescanTip
-    hint:SetWidth(W - 32 - 508)   -- three buttons on the Flip footer
+    hint:SetWidth(f:GetWidth() - 32 - 508)   -- three buttons on the Flip footer
     hint:SetText(state.flipReady and L.hintFlip or L.hintScan)
     checkButton:SetEnabled(state.house ~= nil and not Scan.running())
     checkButton:SetText((rescanning and not state.depthOf and format(L.rescanningButton, Core.thousands(state.scanned or 0),
@@ -1130,7 +1235,7 @@ function ns.render()
   rescanButton:Hide()
   tsmButton:Show()
   tsmButton:SetEnabled(n > 0)
-  hint:SetWidth(W - 32 - 344)
+  hint:SetWidth(f:GetWidth() - 32 - 344)
 end
 
 local function refresh()
@@ -1766,6 +1871,33 @@ checkButton:SetScript("OnClick", function()
   refresh()
 end)
 rescanButton:SetScript("OnClick", ns.rescan)
+
+-- Size and place, saved account-wide whenever the person changes them; not while FR-95 opened the window beside the
+-- auction house (moved, maybe scaled and at its default size, for that opening only: OnHide restores the saved ones).
+local function saveLayout()
+  if state.autoOpened then return end
+  local point, _, rel, x, y = f:GetPoint()
+  db.window = { size = { f:GetSize() }, point = { point, rel, x, y } }
+end
+
+local function applyLayout()
+  local win = db.window
+  f:SetScale(1)
+  if win.size then f:SetSize(fitSize(win.size, W, H)) end
+  f:ClearAllPoints()
+  if win.point then f:SetPoint(win.point[1], UIParent, win.point[2], win.point[3], win.point[4]) else f:SetPoint("CENTER") end
+end
+
+f:SetScript("OnDragStop", function()
+  f:StopMovingOrSizing()
+  saveLayout()
+end)
+f:SetScript("OnSizeChanged", function()
+  relayout()
+  ns.render()
+end)
+newGrip(f, W, H, saveLayout)
+
 local ageTicker   -- the scans' ages move on while the window is open: no event for that
 f:SetScript("OnShow", function()
   wipe(statsCache)
@@ -1776,7 +1908,7 @@ end)
 f:SetScript("OnHide", function()
   closeEditor()
   state.autoOpened = nil   -- closed by hand: the next opening decides again
-  f:SetScale(1)
+  applyLayout()
   if ageTicker then ageTicker:Cancel() end
 end)
 f:SetScript("OnMouseWheel", function(_, delta)
@@ -1824,6 +1956,8 @@ events:SetScript("OnEvent", function(_, event, arg)
     db.folded = db.folded or { goods = {}, buy = {}, sell = {}, flip = {} }   -- folded categories, per table
     db.sort = db.sort or {}   -- profit column order ("desc", "asc", nil: default), per table: goods, buy, sell, flip
     if db.autoOpen == nil then db.autoOpen = true end
+    db.window = db.window or {}   -- the window's size and place: { size = { w, h }, point = { point, relativePoint, x, y } }
+    applyLayout()
   elseif event == "GET_ITEM_INFO_RECEIVED" then
     ns.render()
   elseif event == "AUCTION_HOUSE_CLOSED" then
@@ -1852,8 +1986,11 @@ events:SetScript("OnEvent", function(_, event, arg)
         local k = ah and ah:IsShown() and ah:GetRight() and ah:GetEffectiveScale() / UIParent:GetEffectiveScale()
         local right, top = k and ah:GetRight() * k + 12, k and ah:GetTop() * k
         if right and right < UIParent:GetRight() then
-          -- Scaled down to fit right of it, not over it; OnHide restores the scale for an opening by hand.
-          local s = max(0.6, min(1, (UIParent:GetRight() - right) / W))
+          -- At its default size when the saved one does not fit, scaled down to fit right of it, not over it; OnHide
+          -- restores the saved size, place and scale for an opening by hand.
+          local room = UIParent:GetRight() - right
+          if room < f:GetWidth() then f:SetSize(W, H) end
+          local s = max(0.6, min(1, room / W))
           f:SetScale(s)
           f:ClearAllPoints()
           f:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", right / s, top / s)

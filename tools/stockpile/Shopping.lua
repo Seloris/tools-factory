@@ -1,7 +1,7 @@
 local addonName, ns = ...
 local L, Core = ns.L, ns.Core
 local text, fill, itemLabel, chat = ns.ui.text, ns.ui.fill, ns.ui.itemLabel, ns.ui.chat
-local format, max, min = string.format, math.max, math.min
+local format, floor, max, min = string.format, math.floor, math.max, math.min
 local money = Core.money
 
 -- The shopping list: flips ticked on the Flip tab, ticked off by the purchases, mailed to the alt.
@@ -10,7 +10,7 @@ local PER_MAIL = ATTACHMENTS_MAX_SEND or 12
 local DIM, ORANGE, GREEN, GREY = "|cffa8a8a8", "|cffffb400", "|cff3fe03f", "|cff808080"
 local GROUP = "Selo Shopping"
 
-local db   -- StockpileDB.shopping: { lines (Core's list lines), alt, point }
+local db   -- StockpileDB.shopping: { lines (Core's list lines), alt, point, size = { w, h } }
 local state = { offset = 0 }   -- mailbox: the mailbox is open; sending: the mail being filled, then sent
 local shop = {}
 ns.shop = shop
@@ -57,7 +57,8 @@ depthButton:SetText(L.readDepth)
 -- Top card: what is left to buy.
 local prog = CreateFrame("Frame", nil, w)
 prog:SetPoint("TOPLEFT", 12, -34)
-prog:SetSize(W - 24, 46)
+prog:SetPoint("TOPRIGHT", -12, -34)
+prog:SetHeight(46)
 fill(prog, "BACKGROUND", 1, 1, 1, 0.06):SetAllPoints()
 local progEdge = fill(prog, "ARTWORK", 0.25, 0.88, 0.25)
 progEdge:SetPoint("TOPLEFT")
@@ -65,25 +66,31 @@ progEdge:SetPoint("BOTTOMLEFT")
 progEdge:SetWidth(2)
 local progBig = text(prog, "GameFontHighlight")
 progBig:SetPoint("TOPLEFT", 10, -6)
-progBig:SetWidth(W - 44)
+progBig:SetPoint("TOPRIGHT", -10, -6)
 local barBg = fill(prog, "ARTWORK", 0.16, 0.16, 0.16)
 barBg:SetPoint("TOPLEFT", 10, -23)
-barBg:SetSize(W - 44, 4)
+barBg:SetPoint("TOPRIGHT", -10, -23)
+barBg:SetHeight(4)
 local bar = fill(prog, "OVERLAY", 0.25, 0.88, 0.25)
 bar:SetPoint("TOPLEFT", barBg)
 bar:SetHeight(4)
 local progNote = text(prog, "GameFontHighlightSmall")
 progNote:SetPoint("TOPLEFT", 10, -31)
-progNote:SetWidth(W - 44)
+progNote:SetPoint("TOPRIGHT", -10, -31)
 
--- Lines: item, bought / quantity to buy (typed), max each; the bought ones under a separator.
-local NAME_W, BOUGHT_X, QTY_X, MAX_X = 146, 186, 244, 276
+-- Lines: item, bought / quantity to buy (typed), max each; the bought ones under a separator. The columns after the
+-- item's sit from the line's right edge: the item name takes the width the window gains.
+local BOUGHT_X, QTY_X, MAX_X = 186 - (W - 24), 244 - (W - 24), 276 - (W - 24)
 local cols = CreateFrame("Frame", nil, w)
 cols:SetPoint("TOPLEFT", 12, -84)
-cols:SetSize(W - 24, 14)
-for _, c in ipairs({ { L.colItem, 40, 140, "LEFT" }, { L.colBought, BOUGHT_X, 90, "RIGHT" }, { L.colMax, MAX_X, 80, "RIGHT" } }) do
-  local h = text(cols, "GameFontDisableSmall", c[4])
-  h:SetPoint("LEFT", c[2], 0)
+cols:SetPoint("TOPRIGHT", -12, -84)
+cols:SetHeight(14)
+local colItem = text(cols, "GameFontDisableSmall")
+colItem:SetPoint("LEFT", 40, 0)
+colItem:SetText(L.colItem:upper())
+for _, c in ipairs({ { L.colBought, BOUGHT_X, 90 }, { L.colMax, MAX_X, 80 } }) do
+  local h = text(cols, "GameFontDisableSmall", "RIGHT")
+  h:SetPoint("LEFT", cols, "RIGHT", c[2], 0)
   h:SetWidth(c[3])
   h:SetText(c[1]:upper())
 end
@@ -108,11 +115,13 @@ local function applyQty(box)
   changed()
 end
 
-local rows = {}
-for i = 1, ROWS do
+-- rowsShown follows the window's height (OnSizeChanged); the lines are made as they are first needed.
+local rows, rowsShown = {}, ROWS
+local function newRow(i)
   local row = CreateFrame("Button", nil, w)
-  row:SetSize(W - 24, ROW_H)
+  row:SetHeight(ROW_H)
   row:SetPoint("TOPLEFT", 12, -100 - (i - 1) * ROW_H)
+  row:SetPoint("TOPRIGHT", -12, -100 - (i - 1) * ROW_H)
   row:RegisterForClicks("RightButtonUp")
   row.hl = fill(row, "HIGHLIGHT", 1, 1, 1, 0.05)
   row.hl:SetAllPoints()
@@ -125,16 +134,16 @@ for i = 1, ROWS do
   row.icon:SetPoint("LEFT", 20, 0)
   row.name = text(row, "GameFontHighlight")
   row.name:SetPoint("LEFT", 40, 0)
-  row.name:SetWidth(NAME_W)
+  row.name:SetPoint("RIGHT", row, "RIGHT", BOUGHT_X, 0)
   row.strike = fill(row, "OVERLAY", 0.5, 0.5, 0.5)
   row.strike:SetHeight(1)
   row.strike:SetPoint("LEFT", row.name, "LEFT", 0, 0)
   row.bought = text(row, "GameFontHighlight", "RIGHT")
-  row.bought:SetPoint("LEFT", BOUGHT_X, 0)
+  row.bought:SetPoint("LEFT", row, "RIGHT", BOUGHT_X, 0)
   row.bought:SetWidth(QTY_X - BOUGHT_X - 6)
   row.qty = CreateFrame("EditBox", nil, row, "InputBoxTemplate")
   row.qty:SetSize(28, 18)
-  row.qty:SetPoint("LEFT", QTY_X + 4, 0)
+  row.qty:SetPoint("LEFT", row, "RIGHT", QTY_X + 4, 0)
   row.qty:SetAutoFocus(false)
   row.qty:SetNumeric(true)
   row.qty:SetMaxLetters(5)
@@ -147,7 +156,7 @@ for i = 1, ROWS do
   row.qty:SetScript("OnEditFocusGained", function(self) self.line = row.line end)
   row.qty:SetScript("OnEditFocusLost", applyQty)
   row.max = text(row, "GameFontHighlightSmall", "RIGHT")
-  row.max:SetPoint("LEFT", MAX_X, 0)
+  row.max:SetPoint("LEFT", row, "RIGHT", MAX_X, 0)
   row.max:SetWidth(80)
   row.sep = text(row, "GameFontDisableSmall")
   row.sep:SetPoint("BOTTOMLEFT", 0, 3)
@@ -164,12 +173,13 @@ for i = 1, ROWS do
     GameTooltip:Show()
   end)
   row:SetScript("OnLeave", GameTooltip_Hide)
-  rows[i] = row
+  return row
 end
 
 local empty = CreateFrame("Frame", nil, w)
 empty:SetPoint("TOPLEFT", 12, -40)
-empty:SetSize(W - 24, 120)
+empty:SetPoint("TOPRIGHT", -12, -40)
+empty:SetHeight(120)
 local emptyTitle = text(empty, "GameFontNormalLarge", "CENTER")
 emptyTitle:SetPoint("TOP", 0, -24)
 emptyTitle:SetText(L.listEmptyTitle)
@@ -180,18 +190,18 @@ emptyText:SetWordWrap(true)
 emptyText:SetText(L.listEmptyText)
 
 local hint = text(w, "GameFontDisableSmall")
-hint:SetPoint("TOPLEFT", 12, -326)
-hint:SetWidth(W - 24)
+hint:SetPoint("TOPLEFT", w, "BOTTOMLEFT", 12, H - 326)   -- this and the alt's line: from the bottom, under the lines
+hint:SetPoint("TOPRIGHT", w, "BOTTOMRIGHT", -12, H - 326)
 hint:SetWordWrap(true)
 hint:SetText(L.listHint)
 
 -- The alt who sells at home, and the mail.
 local altLine = fill(w, "ARTWORK", 0.2, 0.2, 0.2)
-altLine:SetPoint("TOPLEFT", 12, -354)
-altLine:SetPoint("TOPRIGHT", -12, -354)
+altLine:SetPoint("TOPLEFT", w, "BOTTOMLEFT", 12, H - 354)
+altLine:SetPoint("TOPRIGHT", w, "BOTTOMRIGHT", -12, H - 354)
 altLine:SetHeight(1)
 local altLabel = text(w, "GameFontDisableSmall")
-altLabel:SetPoint("TOPLEFT", 12, -368)
+altLabel:SetPoint("TOPLEFT", w, "BOTTOMLEFT", 12, H - 368)
 altLabel:SetText(L.altLabel)
 local altBox = CreateFrame("EditBox", nil, w, "InputBoxTemplate")
 altBox:SetSize(110, 20)
@@ -202,10 +212,10 @@ altBox:SetScript("OnEnterPressed", altBox.ClearFocus)
 altBox:SetScript("OnEscapePressed", altBox.ClearFocus)
 local sendButton = CreateFrame("Button", nil, w, "UIPanelButtonTemplate")
 sendButton:SetSize(180, 22)
-sendButton:SetPoint("TOPRIGHT", -12, -362)
+sendButton:SetPoint("TOPRIGHT", w, "BOTTOMRIGHT", -12, H - 362)
 local mailNote = text(w, "GameFontHighlightSmall")
-mailNote:SetPoint("TOPLEFT", 12, -390)
-mailNote:SetWidth(W - 24)
+mailNote:SetPoint("TOPLEFT", w, "BOTTOMLEFT", 12, H - 390)
+mailNote:SetPoint("TOPRIGHT", w, "BOTTOMRIGHT", -12, H - 390)
 mailNote:SetWordWrap(true)
 
 local footLine = fill(w, "ARTWORK", 0.2, 0.2, 0.2)
@@ -221,7 +231,7 @@ end
 local copyButton = footButton(L.copyTsm, 110)
 copyButton:SetPoint("BOTTOMLEFT", 12, 10)
 local clearAllButton = footButton(L.clearAll, 90)
-clearAllButton:SetPoint("BOTTOMRIGHT", -12, 10)
+clearAllButton:SetPoint("BOTTOMRIGHT", -18, 10)   -- clear of the resize grip
 local clearBoughtButton = footButton(L.clearBought, 104)
 clearBoughtButton:SetPoint("RIGHT", clearAllButton, "LEFT", -6, 0)
 
@@ -346,7 +356,7 @@ local function fillLine(row, line)
   row.icon:SetTexture(C_Item.GetItemIconByID(line.id))
   row.name:SetText(done and (GREY .. itemName(line.id) .. "|r") or itemLabel(line.id))
   row.strike:SetShown(done)
-  row.strike:SetWidth(min(row.name:GetStringWidth(), NAME_W))
+  row.strike:SetWidth(min(row.name:GetStringWidth(), w:GetWidth() - 24 + BOUGHT_X - 40))   -- the name's width
   local b = format("%d", line.bought)
   row.bought:SetText((done and GREEN .. b .. "|r" or line.bought > 0 and ORANGE .. b .. "|r" or b) .. " /")
   if not row.qty:HasFocus() then row.qty:SetText(format("%d", line.n)) end
@@ -374,7 +384,7 @@ local function fillCard(s, n)
     progBig:SetText(L.listLeft .. table.concat(parts, ", "))
     progNote:SetText(DIM .. format(L.listSpentLeft, money(s.spent), money(s.maxLeft)) .. "|r")
   end
-  bar:SetWidth(max(1, (W - 44) * s.got / s.items))
+  bar:SetWidth(max(1, (w:GetWidth() - 44) * s.got / s.items))
 end
 
 local function fillMail()
@@ -404,9 +414,11 @@ function shop.render()
   for _, line in ipairs(s.open) do shown[#shown + 1] = line end
   if #s.open > 0 and #s.done > 0 then shown[#shown + 1] = false end   -- the "Bought" separator
   for _, line in ipairs(s.done) do shown[#shown + 1] = line end
-  state.offset = max(0, min(state.offset, #shown - ROWS))
+  state.offset = max(0, min(state.offset, #shown - rowsShown))
+  for i = #rows + 1, rowsShown do rows[i] = newRow(i) end
   for i, row in ipairs(rows) do
     local e = shown[i + state.offset]
+    if i > rowsShown then e = nil end   -- not the and/or form: false is the separator
     row:SetShown(e ~= nil)
     row.line = nil
     if e ~= nil then
@@ -451,6 +463,15 @@ end)
 clearBoughtButton:SetScript("OnClick", function() Core.listClearBought(db.lines); changed() end)
 clearAllButton:SetScript("OnClick", function() wipe(db.lines); changed() end)
 w:SetScript("OnShow", shop.render)
+w:SetScript("OnSizeChanged", function(_, _, h)
+  rowsShown = ROWS + floor((h - H) / ROW_H)
+  shop.render()
+end)
+ns.ui.newGrip(w, W, H, function()
+  db.size = { w:GetSize() }
+  local point, _, rel, x, y = w:GetPoint()
+  db.point = { point, rel, x, y }   -- the grip pins the top-left corner
+end)
 w:SetScript("OnHide", function() copy.onClose() end)
 w:SetScript("OnMouseWheel", function(_, delta)
   state.offset = state.offset - delta
@@ -506,6 +527,7 @@ events:SetScript("OnEvent", function(_, event, a1, a2)
     StockpileDB = StockpileDB or {}
     StockpileDB.shopping = StockpileDB.shopping or { lines = {} }
     db = StockpileDB.shopping
+    if db.size then w:SetSize(ns.ui.fitSize(db.size, W, H)) end
     if db.point then
       w:ClearAllPoints()
       w:SetPoint(db.point[1], UIParent, db.point[2], db.point[3], db.point[4])
