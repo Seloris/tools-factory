@@ -1,6 +1,6 @@
 ## Interface: 16001
 ## Title: SeloStockpile
-## Notes: Plan a stockpile of auction house goods: what you hold on every character, what it is worth, when to sell.
+## Notes: Buy low, sell high: what you hold on every character, its price bands and when to buy or sell, priced by TradeSkillMaster.
 ## Author: tools-factory
 ## Version: 0.1.0
 ## OptionalDeps: TradeSkillMaster

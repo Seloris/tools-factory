@@ -1,0 +1,398 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>stockpile — assistant d'achat-revente (maquette)</title>
+<meta name="selo:mockup" content="validated">
+<style>
+/* No selo skin for a WoW addon: the platform is the skin. Look carried over from the validated
+   2026-12-04-stockpile-window mockup (Blizzard Retail UI: dark translucent frame, gold title, red buttons). */
+:root {
+  --wow-gold: #ffd100; --wow-white: #ffffff; --wow-grey: #808080; --wow-dim: #a8a8a8;
+  --wow-green: #3fe03f; --wow-red: #ff4a4a; --wow-orange: #ffb400;
+  --coin-g: #ffd100; --coin-s: #c8c8d0; --coin-c: #e8954c;
+  --q-common: #ffffff; --q-uncommon: #1eff00; --q-rare: #0070dd;
+  --wow-bg: rgba(6, 6, 8, .88); --wow-card: rgba(255, 255, 255, .06);
+  --wow-font: "Friz Quadrata TT", "Friz Quadrata", Georgia, "Times New Roman", serif;
+  --wow-font-ui: "Arial Narrow", Arial, sans-serif;
+  /* trading additions: buy = green (cheap), sell = gold (money in) */
+  --buy: #3fe03f; --buy-bg: rgba(63, 224, 63, .10); --sell: #ffd100; --sell-bg: rgba(255, 209, 0, .10);
+}
+* { box-sizing: border-box; }
+body { margin: 0; padding: 24px; background: #15151a; color: #ddd; font: 14px/1.4 system-ui, sans-serif; min-width: 1120px; }
+h1 { font-size: 18px; margin: 0 0 4px; }
+.intro { margin: 0 0 24px; color: #aaa; max-width: 1036px; }
+section.plate { margin: 0 0 36px; }
+section.plate > h2 { font-size: 14px; font-weight: 600; margin: 0 0 4px; color: #eee; }
+section.plate > p { margin: 0 0 10px; color: #999; font-size: 13px; max-width: 1036px; }
+.scene { padding: 24px; border-radius: 4px; display: inline-block;
+  background: radial-gradient(ellipse at 25% 30%, #4a3b26 0%, #2a2218 45%, #14110c 100%); }
+
+/* --- Window --- */
+.sp { width: 1036px; height: 600px; position: relative; display: flex; flex-direction: column;
+  background: var(--wow-bg); border: 1px solid #3c3c3c; box-shadow: 0 0 0 1px #000, 0 6px 18px rgba(0,0,0,.75);
+  font: 12px/1.2 var(--wow-font); color: var(--wow-white); text-shadow: 1px 1px 0 #000; }
+.sp-head { height: 36px; display: flex; align-items: center; padding: 0 8px 0 16px; gap: 8px; }
+.sp-name { color: var(--wow-gold); font-size: 16px; }
+.sp-sub { color: #e8e8e8; font-size: 16px; }
+.sp-tabs { margin-left: auto; display: flex; gap: 8px; margin-right: 12px; }
+.sp-tab { width: 104px; height: 26px; display: flex; align-items: center; justify-content: center; color: var(--wow-dim);
+  background: rgba(255,255,255,.07); border: 1px solid #2c2c2c; }
+.sp-tab.on { color: var(--wow-white); background: rgba(255,255,255,.14); border-bottom: 2px solid var(--wow-gold); }
+.sp-tab .n { display: inline-block; min-width: 16px; margin-left: 6px; padding: 0 4px; border-radius: 8px; font-size: 10px; line-height: 14px; background: var(--wow-orange); color: #000; text-shadow: none; }
+.sp-close { width: 22px; height: 22px; border-radius: 3px; border: 1px solid #c79c3a; background: linear-gradient(#b8301e, #6e1208);
+  color: #f5e2b0; font: bold 14px/20px var(--wow-font-ui); text-align: center; }
+
+.sp-cards { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; padding: 0 16px; }
+.sp-card { height: 66px; padding: 8px 12px; background: var(--wow-card); border-left: 2px solid #4a4a4a; }
+.sp-card.buy { border-left-color: var(--buy); background: var(--buy-bg); }
+.sp-card.sell { border-left-color: var(--sell); background: var(--sell-bg); }
+.sp-card .lbl { font-size: 9.5px; letter-spacing: .4px; color: var(--wow-dim); text-transform: uppercase; }
+.sp-card .val { font-size: 17px; margin: 3px 0 2px; }
+.sp-card .val.buy { color: var(--buy); } .sp-card .val.sell { color: var(--sell); }
+.sp-card .val .pct { margin-left: 10px; font-size: 13px; }
+.sp-card .note { font-size: 10px; color: var(--wow-dim); }
+
+table.sp-t { width: calc(100% - 32px); margin: 10px 16px 0; border-collapse: collapse; }
+.sp-t th { font: 9.5px var(--wow-font); letter-spacing: .4px; color: var(--wow-dim); text-transform: uppercase; text-align: right; padding: 6px 6px; font-weight: normal; }
+.sp-t th.l, .sp-t td.l { text-align: left; } .sp-t th.c, .sp-t td.c { text-align: center; }
+.sp-t td { height: 26px; padding: 0 6px; text-align: right; white-space: nowrap; }
+.sp-t tr.row:hover td { background: rgba(255,255,255,.05); }
+.sp-t td.item { padding-left: 0; }
+.sp-t .bar { display: inline-block; width: 4px; height: 18px; vertical-align: middle; margin-right: 4px; }
+.sp-t tr.sig-buy .bar { background: var(--buy); } .sp-t tr.sig-sell .bar { background: var(--sell); } .sp-t tr.sig-set .bar { background: var(--wow-orange); }
+.sp-t tr.sel td { background: rgba(255, 209, 0, .08); }
+.ic { display: inline-block; width: 18px; height: 18px; vertical-align: middle; margin-right: 6px; border: 1px solid #000; box-shadow: inset 0 0 0 1px rgba(255,255,255,.18); }
+.ic.herb { background: linear-gradient(135deg, #b7d6ff, #3d63a8); }
+.ic.fire { background: radial-gradient(circle at 50% 60%, #ffe066, #e2401a 55%, #4a0c04); }
+.ic.potb { background: radial-gradient(circle at 50% 60%, #7ab8ff, #1d3e8a); }
+.ic.weed { background: linear-gradient(135deg, #96c95a, #3b5e1c); }
+.ic.water { background: radial-gradient(circle, #e5fbff, #5fb6d8 60%, #20506a); }
+.ic.earth { background: radial-gradient(circle, #e0e0e0, #6e6e6e 60%, #2a2a2a); }
+.ic.crystal { background: linear-gradient(135deg, #fff7a8, #e0b020 60%, #6a4a00); }
+.ic.lotus { background: linear-gradient(135deg, #c8e8ff, #3a5a8a 60%, #10203a); }
+.ic.leather { background: radial-gradient(circle, #ffe680, #3a8c6a 55%, #173828); }
+.q1 { color: var(--q-common); }
+.cg { color: var(--coin-g); font-style: normal; } .cs { color: var(--coin-s); font-style: normal; } .cc { color: var(--coin-c); font-style: normal; }
+.up { color: var(--wow-green); } .down { color: var(--wow-red); } .flat { color: var(--wow-grey); }
+.dim { color: var(--wow-dim); } .na { color: var(--wow-grey); } .bz-t { color: var(--buy); } .sz-t { color: var(--sell); }
+
+.sp-spacer { flex: 1; }
+.sp-foot { display: flex; align-items: center; gap: 14px; padding: 6px 16px 10px; border-top: 1px solid #333; margin: 0 0; }
+.sp-hint { flex: 1; font-size: 10px; color: #bdbdbd; line-height: 1.25; }
+.btn { height: 24px; display: flex; align-items: center; justify-content: center; border-radius: 3px; font-size: 12px; }
+.btn.red { width: 156px; color: var(--wow-gold); border: 1px solid #c79c3a; background: linear-gradient(#a3160a, #5a0802); }
+.btn.off { width: 156px; color: var(--wow-grey); border: 1px solid #5a5a5a; background: linear-gradient(#3a3a3a, #222); }
+.btn.grey { color: #e8e8e8; border: 1px solid #6a6a6a; background: linear-gradient(#4a4a4a, #262626); }
+.btn.buy { color: #e8ffe8; border: 1px solid #2f8a2f; background: linear-gradient(#2a6a1e, #123a0a); }
+.btn.sell { color: var(--wow-gold); border: 1px solid #c79c3a; background: linear-gradient(#a3160a, #5a0802); }
+
+.sp-msg { margin: 26px auto 0; width: 600px; text-align: center; color: #d8d8d8; font-size: 13px; line-height: 1.5; padding: 18px; border: 1px dashed #444; background: rgba(255,255,255,.03); }
+.sp-msg .t { color: var(--wow-gold); font-size: 15px; display: block; margin-bottom: 6px; }
+.sp-warn { margin: 8px 16px 0; padding: 8px 12px; border-left: 3px solid var(--wow-red); background: rgba(160, 20, 10, .25); color: #ffd2c8; font-size: 12px; }
+.sp-warn b { color: var(--wow-red); font-weight: normal; }
+
+/* --- Deals: Buy now | Sell now --- */
+.deals { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; padding: 10px 16px 0; }
+.col-h { display: flex; align-items: baseline; gap: 8px; padding: 0 0 4px; border-bottom: 1px solid #333; margin-bottom: 6px; }
+.col-h .t { font-size: 14px; } .col-h .t.buy { color: var(--buy); } .col-h .t.sell { color: var(--sell); }
+.col-h .s { margin-left: auto; font-size: 10.5px; color: var(--wow-dim); }
+.deal { display: grid; grid-template-columns: 1fr 104px; gap: 3px 10px; padding: 6px 8px 6px 10px; margin-bottom: 6px; background: rgba(255,255,255,.04); border-left: 3px solid #444; }
+.deal.buy { border-left-color: var(--buy); } .deal.sell { border-left-color: var(--sell); }
+.deal .nm { font-size: 13px; display: flex; align-items: center; }
+.deal .nm .q { margin-left: auto; font-size: 13px; }
+.deal .line { font-size: 10.5px; color: #cfcfcf; display: flex; align-items: center; gap: 8px; }
+.deal .line .k { color: var(--wow-dim); }
+.deal .go { grid-row: 1 / span 3; grid-column: 2; display: flex; flex-direction: column; justify-content: center; gap: 4px; }
+.deal .go .gain { text-align: center; font-size: 10.5px; }
+.col-empty { padding: 18px 10px; text-align: center; color: var(--wow-dim); font-size: 11.5px; border: 1px dashed #333; }
+.wait-strip { margin: 4px 16px 8px; padding: 6px 10px; font-size: 10.5px; color: #cfcfcf; background: rgba(255,255,255,.03); border: 1px dashed #3a3a3a; }
+.wait-strip .k { color: var(--wow-dim); }
+
+/* Band gauge: buy zone (green) · in between · sell zone (gold) · price now (white tick) */
+.gauge { position: relative; display: inline-block; width: 150px; height: 10px; vertical-align: middle; background: #2a2a2a; border: 1px solid #000; }
+.gauge.sm { width: 110px; height: 8px; }
+.gauge.lg { width: 100%; height: 14px; display: block; }
+.gauge .bz { position: absolute; left: 0; top: 0; bottom: 0; background: rgba(63, 224, 63, .45); }
+.gauge .sz { position: absolute; right: 0; top: 0; bottom: 0; background: rgba(255, 209, 0, .45); }
+.gauge .tick { position: absolute; top: -3px; bottom: -3px; width: 3px; margin-left: -1px; background: #fff; box-shadow: 0 0 0 1px #000; }
+.gauge .ref { position: absolute; top: -2px; bottom: -2px; width: 0; border-left: 1px dashed #9ad; }
+
+/* Stock meter: held against target */
+.meter { display: inline-block; width: 56px; height: 6px; vertical-align: middle; margin-left: 6px; background: #2a2a2a; border: 1px solid #000; position: relative; }
+.meter i { position: absolute; left: 0; top: 0; bottom: 0; background: #8ab4ff; }
+
+/* Signal pill */
+.pill { display: inline-block; min-width: 74px; padding: 2px 6px; border-radius: 2px; text-align: center; font-size: 11px; }
+.pill.buy { background: var(--buy); color: #000; text-shadow: none; } .pill.sell { background: var(--sell); color: #000; text-shadow: none; }
+.pill.wait { color: var(--wow-dim); border: 1px solid #444; }
+.pill.set { color: var(--wow-orange); border: 1px solid #8a6200; }
+
+/* Band editor dialog */
+.veil { position: absolute; inset: 0; background: rgba(0,0,0,.6); }
+.dlg { position: absolute; left: 50%; top: 56px; width: 500px; margin-left: -250px; padding: 12px 16px 14px; background: rgba(10,10,12,.97); border: 1px solid #5a4a20; box-shadow: 0 0 0 1px #000, 0 8px 24px rgba(0,0,0,.8); }
+.dlg .hd { display: flex; align-items: center; gap: 6px; margin-bottom: 10px; font-size: 15px; }
+.dlg .hd .sp-close { margin-left: auto; }
+.dlg .tsm { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 10px; }
+.dlg .tsm div { background: rgba(255,255,255,.05); padding: 5px 8px; font-size: 12px; }
+.dlg .tsm .k { display: block; font-size: 9.5px; color: var(--wow-dim); text-transform: uppercase; letter-spacing: .4px; margin-bottom: 2px; }
+.dlg .fld { display: grid; grid-template-columns: 100px 116px 1fr; align-items: center; gap: 10px; margin: 7px 0; }
+.dlg .fld .k { color: var(--wow-dim); font-size: 11.5px; }
+.dlg .fld .k.buy { color: var(--buy); } .dlg .fld .k.sell { color: var(--sell); }
+.dlg .in { border: 1px solid #777; background: rgba(0,0,0,.6); padding: 3px 6px; text-align: right; }
+.dlg .in.on { border-color: var(--wow-gold); }
+.dlg .in.on::after { content: "|"; color: var(--wow-gold); margin-left: 1px; }
+.dlg .fld .h { font-size: 10.5px; color: var(--wow-dim); }
+.dlg .margin { margin: 10px 0 12px; padding: 7px 10px; background: rgba(63,224,63,.08); border-left: 2px solid var(--buy); font-size: 11.5px; line-height: 1.4; }
+.dlg .btns { display: flex; gap: 8px; }
+.dlg .btns .btn { width: 130px; }
+.dlg .btns .sp-spacer { flex: 1; }
+</style>
+</head>
+<body>
+<h1>stockpile — assistant d'achat-revente</h1>
+<p class="intro">Maquette de l'évolution de Stockpile : on ne prépare plus un stock pour un événement daté, on achète bas et on revend haut, objet par objet. Chaque objet suivi a trois réglages : <b>acheter sous</b> (fourchette basse), <b>vendre au-dessus</b> (fourchette haute) et <b>stock visé</b>. Le prix du moment vient toujours de TradeSkillMaster (enchère minimale, sinon valeur de marché). L'addon compare et dit quoi faire. Fenêtre fixe 1036 × 600 px comme aujourd'hui, pas de largeur mobile pour un addon WoW. Textes de l'addon en anglais (le choix fait pour cet outil, voir son CLAUDE.md). Icônes d'objets : pastilles colorées à la place des vraies icônes.</p>
+
+<!-- ============ 1. DEALS ============ -->
+<section class="plate">
+  <h2>1. Onglet Deals (ouvert par défaut) : quoi faire maintenant</h2>
+  <p>L'écran « je n'ai pas la patience » : deux colonnes, <span style="color:#3fe03f">Buy now</span> (prix du moment sous la fourchette basse et stock sous la cible) et <span style="color:#ffd100">Sell now</span> (prix au-dessus de la fourchette haute et stock en main). Chaque carte dit combien, pour combien, et ce que ça rapporte ; un gros bouton fait l'action (Buy : recherche l'objet à l'hôtel des ventes ; Post : met en vente ce qui est dans les sacs). La jauge montre où est le prix (trait blanc) entre la zone d'achat verte et la zone de vente dorée. Les cartes du haut résument : ce qu'il faut dépenser, ce qui va rentrer, le bénéfice qui attend. En bas, les objets les plus proches d'un signal. La pastille orange de l'onglet compte les actions en attente.</p>
+  <div class="scene">
+  <div class="sp">
+    <div class="sp-head">
+      <span class="sp-name">Stockpile</span><span class="sp-sub">Buy low, sell high</span>
+      <div class="sp-tabs"><span class="sp-tab on">Deals<span class="n">5</span></span><span class="sp-tab">Goods</span></div>
+      <span class="sp-close">×</span>
+    </div>
+    <div class="sp-cards">
+      <div class="sp-card buy"><div class="lbl">Buy now</div><div class="val buy">3 deals · 332<i class="cg">g</i> 55<i class="cs">s</i></div><div class="note">you carry 1,204<i class="cg">g</i> on this character</div></div>
+      <div class="sp-card sell"><div class="lbl">Sell now</div><div class="val sell">2 deals · 1,469<i class="cg">g</i></div><div class="note">reaches you after the 5% cut</div></div>
+      <div class="sp-card"><div class="lbl">Profit waiting</div><div class="val up">+458<i class="cg">g</i></div><div class="note">+346g if you sell now, +112g more from today's buys</div></div>
+      <div class="sp-card"><div class="lbl">Stock</div><div class="val">3,112<i class="cg">g</i><span class="pct up">+19%</span></div><div class="note">worth now, after the cut · paid 2,611g · 9 goods</div></div>
+    </div>
+
+    <div class="deals">
+      <div>
+        <div class="col-h"><span class="t buy">Buy now</span><span class="s">price under your buy price, stock under target</span></div>
+        <div class="deal buy">
+          <div class="nm"><span class="ic lotus"></span><span class="q1">Black Lotus</span><span class="q bz-t">Buy 17</span></div>
+          <div class="line"><span class="gauge sm"><span class="bz" style="width:30%"></span><span class="sz" style="width:28%"></span><span class="tick" style="left:22%"></span></span><span>15<i class="cg">g</i> 20<i class="cs">s</i> <span class="k">· buy under 16<i class="cg">g</i></span> <span class="up">-5%</span></span></div>
+          <div class="line"><span class="k">stock 23 / 40</span><span class="meter"><i style="width:57%"></i></span><span class="k">· costs</span> 258<i class="cg">g</i> 40<i class="cs">s</i></div>
+          <div class="go"><span class="btn buy">Buy 17</span><span class="gain up">+80<i class="cg">g</i> 75<i class="cs">s</i> at 21g</span></div>
+        </div>
+        <div class="deal buy">
+          <div class="nm"><span class="ic fire"></span><span class="q1">Elemental Fire</span><span class="q bz-t">Buy 90</span></div>
+          <div class="line"><span class="gauge sm"><span class="bz" style="width:30%"></span><span class="sz" style="width:28%"></span><span class="tick" style="left:18%"></span></span><span>58<i class="cs">s</i> 00<i class="cc">c</i> <span class="k">· buy under 62<i class="cs">s</i></span> <span class="up">-6%</span></span></div>
+          <div class="line"><span class="k">stock 110 / 200</span><span class="meter"><i style="width:55%"></i></span><span class="k">· costs</span> 52<i class="cg">g</i> 20<i class="cs">s</i></div>
+          <div class="go"><span class="btn buy">Buy 90</span><span class="gain up">+20<i class="cg">g</i> 48<i class="cs">s</i> at 85s</span></div>
+        </div>
+        <div class="deal buy">
+          <div class="nm"><span class="ic herb"></span><span class="q1">Dreamfoil</span><span class="q bz-t">Buy 77</span></div>
+          <div class="line"><span class="gauge sm"><span class="bz" style="width:30%"></span><span class="sz" style="width:28%"></span><span class="tick" style="left:26%"></span></span><span>28<i class="cs">s</i> 50<i class="cc">c</i> <span class="k">· buy under 30<i class="cs">s</i></span> <span class="up">-5%</span></span></div>
+          <div class="line"><span class="k">stock 523 / 600</span><span class="meter"><i style="width:87%"></i></span><span class="k">· costs</span> 21<i class="cg">g</i> 95<i class="cs">s</i></div>
+          <div class="go"><span class="btn buy">Buy 77</span><span class="gain up">+10<i class="cg">g</i> 97<i class="cs">s</i> at 45s</span></div>
+        </div>
+      </div>
+      <div>
+        <div class="col-h"><span class="t sell">Sell now</span><span class="s">price over your sell price</span></div>
+        <div class="deal sell">
+          <div class="nm"><span class="ic crystal"></span><span class="q1">Arcane Crystal</span><span class="q sz-t">Sell 100</span></div>
+          <div class="line"><span class="gauge sm"><span class="bz" style="width:30%"></span><span class="sz" style="width:28%"></span><span class="tick" style="left:80%"></span></span><span>14<i class="cg">g</i> 10<i class="cs">s</i> <span class="k">· sell over 13<i class="cg">g</i> 50<i class="cs">s</i></span> <span class="up">+4%</span></span></div>
+          <div class="line"><span class="k">18 in your bags · 82 in the bank · paid 10g 40s each</span></div>
+          <div class="go"><span class="btn sell">Post 18</span><span class="gain up">+299<i class="cg">g</i> 50<i class="cs">s</i> on 100</span></div>
+        </div>
+        <div class="deal sell">
+          <div class="nm"><span class="ic potb"></span><span class="q1">Major Mana Potion</span><span class="q sz-t">Sell 90</span></div>
+          <div class="line"><span class="gauge sm"><span class="bz" style="width:30%"></span><span class="sz" style="width:28%"></span><span class="tick" style="left:76%"></span></span><span>1<i class="cg">g</i> 52<i class="cs">s</i> <span class="k">· sell over 1<i class="cg">g</i> 45<i class="cs">s</i></span> <span class="up">+5%</span></span></div>
+          <div class="line"><span class="k">90 in your bags · paid 93s 08c each</span></div>
+          <div class="go"><span class="btn sell">Post 90</span><span class="gain up">+46<i class="cg">g</i> 18<i class="cs">s</i></span></div>
+        </div>
+      </div>
+    </div>
+    <div class="sp-spacer"></div>
+    <div class="wait-strip"><span class="k">Almost there:</span> Gromsblood 4% above your buy price · Elemental Earth 6% under your sell price · Essence of Water 9% above your buy price</div>
+    <div class="sp-foot">
+      <div class="sp-hint">Buy searches the item on the auction house. Post sells what is in your bags, at price now.<br>Point at a card for the detail. Alt-click Post: post all of it in your bags.</div>
+      <span class="btn red">Check prices</span>
+    </div>
+  </div>
+  </div>
+</section>
+
+<!-- ============ 2. GOODS ============ -->
+<section class="plate">
+  <h2>2. Onglet Goods : tous les objets suivis, leurs fourchettes et leur signal</h2>
+  <p>La table de réglage et de vue d'ensemble. Une ligne par objet : stock en main contre stock visé (petite jauge bleue), fourchette basse, prix du moment, fourchette haute, la jauge de fourchette, le signal (Buy N, Sell N, Wait, Set prices) et le bénéfice si on vendait tout maintenant. Tri : d'abord les signaux Buy et Sell, puis Wait du plus proche au plus loin, puis les objets sans fourchette. Clic sur une ligne : ouvre le réglage de l'objet (planche 3). Objet sans fourchette : barre orange, « Set prices ».</p>
+  <div class="scene">
+  <div class="sp">
+    <div class="sp-head">
+      <span class="sp-name">Stockpile</span><span class="sp-sub">Buy low, sell high</span>
+      <div class="sp-tabs"><span class="sp-tab">Deals<span class="n">5</span></span><span class="sp-tab on">Goods</span></div>
+      <span class="sp-close">×</span>
+    </div>
+    <div class="sp-cards">
+      <div class="sp-card buy"><div class="lbl">Buy now</div><div class="val buy">3 deals · 332<i class="cg">g</i> 55<i class="cs">s</i></div><div class="note">you carry 1,204<i class="cg">g</i> on this character</div></div>
+      <div class="sp-card sell"><div class="lbl">Sell now</div><div class="val sell">2 deals · 1,469<i class="cg">g</i></div><div class="note">reaches you after the 5% cut</div></div>
+      <div class="sp-card"><div class="lbl">Profit waiting</div><div class="val up">+458<i class="cg">g</i></div><div class="note">+346g if you sell now, +112g more from today's buys</div></div>
+      <div class="sp-card"><div class="lbl">Stock</div><div class="val">3,112<i class="cg">g</i><span class="pct up">+19%</span></div><div class="note">worth now, after the cut · paid 2,611g · 9 goods</div></div>
+    </div>
+    <table class="sp-t">
+      <tr><th class="l" style="padding-left:30px">Item</th><th>Stock / target</th><th class="bz-t">Buy under</th><th>Price now</th><th class="sz-t">Sell over</th><th class="c">Where the price is</th><th class="c">Signal</th><th>Paid each</th><th>Profit if sold</th></tr>
+      <tr class="row sig-sell"><td class="l item"><span class="bar"></span><span class="ic crystal"></span><span class="q1">Arcane Crystal</span></td><td>100 / 100<span class="meter"><i style="width:100%"></i></span></td><td>11<i class="cg">g</i></td><td>14<i class="cg">g</i> 10<i class="cs">s</i></td><td>13<i class="cg">g</i> 50<i class="cs">s</i></td><td class="c"><span class="gauge"><span class="bz" style="width:30%"></span><span class="sz" style="width:28%"></span><span class="tick" style="left:80%"></span></span></td><td class="c"><span class="pill sell">Sell 100</span></td><td>10<i class="cg">g</i> 40<i class="cs">s</i></td><td class="up">+299<i class="cg">g</i> 50<i class="cs">s</i></td></tr>
+      <tr class="row sig-sell"><td class="l item"><span class="bar"></span><span class="ic potb"></span><span class="q1">Major Mana Potion</span></td><td>90 / 80<span class="meter"><i style="width:100%"></i></span></td><td>95<i class="cs">s</i></td><td>1<i class="cg">g</i> 52<i class="cs">s</i></td><td>1<i class="cg">g</i> 45<i class="cs">s</i></td><td class="c"><span class="gauge"><span class="bz" style="width:30%"></span><span class="sz" style="width:28%"></span><span class="tick" style="left:76%"></span></span></td><td class="c"><span class="pill sell">Sell 90</span></td><td>93<i class="cs">s</i> 08<i class="cc">c</i></td><td class="up">+46<i class="cg">g</i> 18<i class="cs">s</i></td></tr>
+      <tr class="row sig-buy"><td class="l item"><span class="bar"></span><span class="ic lotus"></span><span class="q1">Black Lotus</span></td><td>23 / 40<span class="meter"><i style="width:57%"></i></span></td><td>16<i class="cg">g</i></td><td>15<i class="cg">g</i> 20<i class="cs">s</i></td><td>21<i class="cg">g</i></td><td class="c"><span class="gauge"><span class="bz" style="width:30%"></span><span class="sz" style="width:28%"></span><span class="tick" style="left:22%"></span></span></td><td class="c"><span class="pill buy">Buy 17</span></td><td>16<i class="cg">g</i> 82<i class="cs">s</i></td><td class="down">-54<i class="cg">g</i> 74<i class="cs">s</i></td></tr>
+      <tr class="row sig-buy"><td class="l item"><span class="bar"></span><span class="ic fire"></span><span class="q1">Elemental Fire</span></td><td>110 / 200<span class="meter"><i style="width:55%"></i></span></td><td>62<i class="cs">s</i></td><td>58<i class="cs">s</i> 00<i class="cc">c</i></td><td>85<i class="cs">s</i></td><td class="c"><span class="gauge"><span class="bz" style="width:30%"></span><span class="sz" style="width:28%"></span><span class="tick" style="left:18%"></span></span></td><td class="c"><span class="pill buy">Buy 90</span></td><td>64<i class="cs">s</i> 43<i class="cc">c</i></td><td class="down">-10<i class="cg">g</i> 25<i class="cs">s</i></td></tr>
+      <tr class="row sig-buy"><td class="l item"><span class="bar"></span><span class="ic herb"></span><span class="q1">Dreamfoil</span></td><td>523 / 600<span class="meter"><i style="width:87%"></i></span></td><td>30<i class="cs">s</i></td><td>28<i class="cs">s</i> 50<i class="cc">c</i></td><td>45<i class="cs">s</i></td><td class="c"><span class="gauge"><span class="bz" style="width:30%"></span><span class="sz" style="width:28%"></span><span class="tick" style="left:26%"></span></span></td><td class="c"><span class="pill buy">Buy 77</span></td><td>22<i class="cs">s</i> 67<i class="cc">c</i></td><td class="up">+23<i class="cg">g</i> 05<i class="cs">s</i></td></tr>
+      <tr class="row"><td class="l item"><span class="bar"></span><span class="ic weed"></span><span class="q1">Gromsblood</span></td><td>1289 / 1500<span class="meter"><i style="width:86%"></i></span></td><td>34<i class="cs">s</i></td><td>35<i class="cs">s</i> 40<i class="cc">c</i></td><td>48<i class="cs">s</i></td><td class="c"><span class="gauge"><span class="bz" style="width:30%"></span><span class="sz" style="width:28%"></span><span class="tick" style="left:34%"></span></span></td><td class="c"><span class="pill wait">Wait</span></td><td>36<i class="cs">s</i> 10<i class="cc">c</i></td><td class="down">-31<i class="cg">g</i> 85<i class="cs">s</i></td></tr>
+      <tr class="row"><td class="l item"><span class="bar"></span><span class="ic earth"></span><span class="q1">Elemental Earth</span></td><td>145 / 150<span class="meter"><i style="width:97%"></i></span></td><td>40<i class="cs">s</i></td><td>56<i class="cs">s</i> 40<i class="cc">c</i></td><td>60<i class="cs">s</i></td><td class="c"><span class="gauge"><span class="bz" style="width:30%"></span><span class="sz" style="width:28%"></span><span class="tick" style="left:66%"></span></span></td><td class="c"><span class="pill wait">Wait</span></td><td>39<i class="cs">s</i> 84<i class="cc">c</i></td><td class="up">+19<i class="cg">g</i> 97<i class="cs">s</i></td></tr>
+      <tr class="row"><td class="l item"><span class="bar"></span><span class="ic water"></span><span class="q1">Essence of Water</span></td><td>19 / 40<span class="meter"><i style="width:47%"></i></span></td><td>6<i class="cg">g</i> 80<i class="cs">s</i></td><td>7<i class="cg">g</i> 45<i class="cs">s</i></td><td>9<i class="cg">g</i> 50<i class="cs">s</i></td><td class="c"><span class="gauge"><span class="bz" style="width:30%"></span><span class="sz" style="width:28%"></span><span class="tick" style="left:40%"></span></span></td><td class="c"><span class="pill wait">Wait</span></td><td>5<i class="cg">g</i> 62<i class="cs">s</i></td><td class="up">+27<i class="cg">g</i> 76<i class="cs">s</i></td></tr>
+      <tr class="row sig-set"><td class="l item"><span class="bar"></span><span class="ic leather"></span><span class="q1">Enchanted Leather</span></td><td>36 <span class="dim">/ —</span></td><td class="na">—</td><td>1<i class="cg">g</i> 88<i class="cs">s</i></td><td class="na">—</td><td class="c"><span class="na">no prices set</span></td><td class="c"><span class="pill set">Set prices</span></td><td>1<i class="cg">g</i> 58<i class="cs">s</i></td><td class="up">+7<i class="cg">g</i> 33<i class="cs">s</i></td></tr>
+    </table>
+    <div class="sp-spacer"></div>
+    <div class="sp-foot">
+      <div class="sp-hint">Click a line to set its buy price, sell price and target. Shift-click an item link or drag an item in to track it.<br>Right-click a line to stop tracking it. Point at a line for the detail.</div>
+      <span class="btn red">Check prices</span>
+    </div>
+  </div>
+  </div>
+</section>
+
+<!-- ============ 3. BAND EDITOR ============ -->
+<section class="plate">
+  <h2>3. Réglage d'un objet (clic sur une ligne de Goods)</h2>
+  <p>Pour ne pas avoir à réfléchir : les repères TSM sont affichés (valeur de marché, moyenne de la région, enchère minimale), et « Suggest from TSM » remplit tout seul acheter sous = 85 % de la valeur de marché, vendre au-dessus = 120 %. Sous chaque champ, son écart avec le marché. Le cadre vert dit ce que rapporte un aller-retour, après la commission de 5 %. Entrée ou Save enregistre, Échap annule. Ici, objet tout juste ajouté (Enchanted Leather), champs pré-remplis par la suggestion, le stock visé en cours de saisie.</p>
+  <div class="scene">
+  <div class="sp">
+    <div class="sp-head">
+      <span class="sp-name">Stockpile</span><span class="sp-sub">Buy low, sell high</span>
+      <div class="sp-tabs"><span class="sp-tab">Deals<span class="n">5</span></span><span class="sp-tab on">Goods</span></div>
+      <span class="sp-close">×</span>
+    </div>
+    <div class="sp-cards">
+      <div class="sp-card buy"><div class="lbl">Buy now</div><div class="val buy">3 deals · 332<i class="cg">g</i> 55<i class="cs">s</i></div><div class="note">you carry 1,204<i class="cg">g</i> on this character</div></div>
+      <div class="sp-card sell"><div class="lbl">Sell now</div><div class="val sell">2 deals · 1,469<i class="cg">g</i></div><div class="note">reaches you after the 5% cut</div></div>
+      <div class="sp-card"><div class="lbl">Profit waiting</div><div class="val up">+458<i class="cg">g</i></div><div class="note">+346g if you sell now, +112g more from today's buys</div></div>
+      <div class="sp-card"><div class="lbl">Stock</div><div class="val">3,112<i class="cg">g</i><span class="pct up">+19%</span></div><div class="note">worth now, after the cut · paid 2,611g · 9 goods</div></div>
+    </div>
+    <div class="veil"></div>
+    <div class="dlg">
+      <div class="hd"><span class="ic leather"></span><span class="q1">Enchanted Leather</span><span class="sp-close">×</span></div>
+      <div class="tsm">
+        <div><span class="k">Market value</span>1<i class="cg">g</i> 75<i class="cs">s</i></div>
+        <div><span class="k">Region average</span>1<i class="cg">g</i> 82<i class="cs">s</i></div>
+        <div><span class="k">Lowest on the AH</span>1<i class="cg">g</i> 88<i class="cs">s</i></div>
+      </div>
+      <span class="gauge lg"><span class="bz" style="width:30%"></span><span class="sz" style="width:28%"></span><span class="ref" style="left:50%"></span><span class="tick" style="left:56%"></span></span>
+      <div style="display:flex;justify-content:space-between;font-size:10px;color:#a8a8a8;margin:3px 0 8px"><span class="bz-t">buy zone</span><span>dashed: market value · white: price now</span><span class="sz-t">sell zone</span></div>
+      <div class="fld"><span class="k buy">Buy under</span><span class="in">1<i class="cg">g</i> 49<i class="cs">s</i></span><span class="h">85% of market value</span></div>
+      <div class="fld"><span class="k sell">Sell over</span><span class="in">2<i class="cg">g</i> 10<i class="cs">s</i></span><span class="h">120% of market value</span></div>
+      <div class="fld"><span class="k">Target stock</span><span class="in on">60</span><span class="h">you hold 36 on all characters</span></div>
+      <div class="margin">Buy at 1g 49s, sell at 2g 10s: <span class="up">+50s 50c each</span> after the 5% cut (<span class="up">+34%</span>).<br>On your target of 60: <span class="up">+30g 30s</span> per round trip.</div>
+      <div class="btns"><span class="btn grey">Suggest from TSM</span><span class="sp-spacer"></span><span class="btn grey">Cancel</span><span class="btn red">Save</span></div>
+    </div>
+  </div>
+  </div>
+</section>
+
+<!-- ============ 4. DEALS, NOTHING TO DO ============ -->
+<section class="plate">
+  <h2>4. Onglet Deals, rien à faire maintenant</h2>
+  <p>Tous les prix sont entre les deux fourchettes. Pas d'écran vide : chaque colonne dit pourquoi elle est vide, et la bande « Almost there » montre les objets les plus proches d'un signal, pour savoir quoi surveiller. Pas de pastille sur l'onglet.</p>
+  <div class="scene">
+  <div class="sp">
+    <div class="sp-head">
+      <span class="sp-name">Stockpile</span><span class="sp-sub">Buy low, sell high</span>
+      <div class="sp-tabs"><span class="sp-tab on">Deals</span><span class="sp-tab">Goods</span></div>
+      <span class="sp-close">×</span>
+    </div>
+    <div class="sp-cards">
+      <div class="sp-card"><div class="lbl">Buy now</div><div class="val">0 deals</div><div class="note">no price under your buy prices</div></div>
+      <div class="sp-card"><div class="lbl">Sell now</div><div class="val">0 deals</div><div class="note">no price over your sell prices</div></div>
+      <div class="sp-card"><div class="lbl">Profit waiting</div><div class="val na">—</div><div class="note">nothing to do at today's prices</div></div>
+      <div class="sp-card"><div class="lbl">Stock</div><div class="val">3,410<i class="cg">g</i><span class="pct up">+12%</span></div><div class="note">worth now, after the cut · paid 3,044g · 9 goods</div></div>
+    </div>
+    <div class="deals">
+      <div>
+        <div class="col-h"><span class="t buy">Buy now</span><span class="s">price under your buy price, stock under target</span></div>
+        <div class="col-empty">Nothing is cheap enough today.<br>Prices move every day: check again after your next auction house visit.</div>
+      </div>
+      <div>
+        <div class="col-h"><span class="t sell">Sell now</span><span class="s">price over your sell price</span></div>
+        <div class="col-empty">Nothing is worth selling yet. Hold.</div>
+      </div>
+    </div>
+    <div class="sp-spacer"></div>
+    <div class="wait-strip"><span class="k">Almost there:</span> Black Lotus 2% above your buy price · Arcane Crystal 3% under your sell price · Gromsblood 4% above your buy price</div>
+    <div class="sp-foot">
+      <div class="sp-hint">Buy searches the item on the auction house. Post sells what is in your bags, at price now.<br>Point at a card for the detail. Alt-click Post: post all of it in your bags.</div>
+      <span class="btn red">Check prices</span>
+    </div>
+  </div>
+  </div>
+</section>
+
+<!-- ============ 5. FIRST RUN ============ -->
+<section class="plate">
+  <h2>5. Premier lancement : rien de suivi</h2>
+  <p>Aucun objet suivi. Le message explique la méthode en trois étapes, pour démarrer sans lire de documentation. Cartes à zéro, Check prices grisé.</p>
+  <div class="scene">
+  <div class="sp">
+    <div class="sp-head">
+      <span class="sp-name">Stockpile</span><span class="sp-sub">Buy low, sell high</span>
+      <div class="sp-tabs"><span class="sp-tab on">Deals</span><span class="sp-tab">Goods</span></div>
+      <span class="sp-close">×</span>
+    </div>
+    <div class="sp-cards">
+      <div class="sp-card"><div class="lbl">Buy now</div><div class="val">0 deals</div><div class="note">track goods to get deals</div></div>
+      <div class="sp-card"><div class="lbl">Sell now</div><div class="val">0 deals</div><div class="note">track goods to get deals</div></div>
+      <div class="sp-card"><div class="lbl">Profit waiting</div><div class="val na">—</div><div class="note">nothing tracked yet</div></div>
+      <div class="sp-card"><div class="lbl">Stock</div><div class="val">0<i class="cg">g</i></div><div class="note">0 goods</div></div>
+    </div>
+    <div class="sp-msg"><span class="t">Nothing tracked yet</span>
+      1. Shift-click an item link while this window is open, or drag an item from your bags onto it.<br>
+      2. Click <b>Suggest from TSM</b> to set its buy price, sell price and target, or type your own.<br>
+      3. Come back here: Stockpile tells you when to buy and when to sell.</div>
+    <div class="sp-spacer"></div>
+    <div class="sp-foot">
+      <div class="sp-hint">Shift-click an item link or drag an item in to track it.</div>
+      <span class="btn off">Check prices</span>
+    </div>
+  </div>
+  </div>
+</section>
+
+<!-- ============ 6. TSM MISSING ============ -->
+<section class="plate">
+  <h2>6. TSM absent</h2>
+  <p>Comme aujourd'hui : bandeau rouge, aucun prix, aucun signal. Les objets restent listés dans Goods avec leurs fourchettes (elles sont enregistrées dans l'addon), le prix du moment et le signal en « — ».</p>
+  <div class="scene">
+  <div class="sp">
+    <div class="sp-head">
+      <span class="sp-name">Stockpile</span><span class="sp-sub">Buy low, sell high</span>
+      <div class="sp-tabs"><span class="sp-tab">Deals</span><span class="sp-tab on">Goods</span></div>
+      <span class="sp-close">×</span>
+    </div>
+    <div class="sp-cards">
+      <div class="sp-card"><div class="lbl">Buy now</div><div class="val na">—</div><div class="note">no prices without TSM</div></div>
+      <div class="sp-card"><div class="lbl">Sell now</div><div class="val na">—</div><div class="note">no prices without TSM</div></div>
+      <div class="sp-card"><div class="lbl">Profit waiting</div><div class="val na">—</div><div class="note">no prices without TSM</div></div>
+      <div class="sp-card"><div class="lbl">Stock</div><div class="val na">—</div><div class="note">9 goods</div></div>
+    </div>
+    <div class="sp-warn"><b>TradeSkillMaster is not loaded.</b> Stockpile reads counts on all your characters and auction prices from TSM. Enable TradeSkillMaster, then type /reload.</div>
+    <table class="sp-t">
+      <tr><th class="l" style="padding-left:30px">Item</th><th>Stock / target</th><th class="bz-t">Buy under</th><th>Price now</th><th class="sz-t">Sell over</th><th class="c">Where the price is</th><th class="c">Signal</th><th>Paid each</th><th>Profit if sold</th></tr>
+      <tr class="row"><td class="l item"><span class="bar"></span><span class="ic crystal"></span><span class="q1">Arcane Crystal</span></td><td><span class="na">—</span> / 100</td><td>11<i class="cg">g</i></td><td class="na">—</td><td>13<i class="cg">g</i> 50<i class="cs">s</i></td><td class="c na">—</td><td class="c na">—</td><td class="na">—</td><td class="na">—</td></tr>
+      <tr class="row"><td class="l item"><span class="bar"></span><span class="ic lotus"></span><span class="q1">Black Lotus</span></td><td><span class="na">—</span> / 40</td><td>16<i class="cg">g</i></td><td class="na">—</td><td>21<i class="cg">g</i></td><td class="c na">—</td><td class="c na">—</td><td class="na">—</td><td class="na">—</td></tr>
+      <tr class="row"><td class="l item"><span class="bar"></span><span class="ic herb"></span><span class="q1">Dreamfoil</span></td><td><span class="na">—</span> / 600</td><td>30<i class="cs">s</i></td><td class="na">—</td><td>45<i class="cs">s</i></td><td class="c na">—</td><td class="c na">—</td><td class="na">—</td><td class="na">—</td></tr>
+    </table>
+    <div class="sp-spacer"></div>
+    <div class="sp-foot">
+      <div class="sp-hint">Click a line to set its buy price, sell price and target.</div>
+      <span class="btn off">TSM needed</span>
+    </div>
+  </div>
+  </div>
+</section>
+</body>
+</html>

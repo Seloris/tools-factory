@@ -1,4 +1,4 @@
-# stockpile — World of Warcraft addon: plan a stockpile of auction house goods across all characters, priced by TradeSkillMaster
+# stockpile — World of Warcraft addon: buy low, sell high: a trading assistant for auction house goods across all characters, priced by TradeSkillMaster
 
 ```component
 kind: lib
@@ -14,7 +14,7 @@ commands:
 One folder that WoW loads as is, under the name of its `.toc`, `SeloStockpile` (root `CLAUDE.md`, WoW addon names; formerly `Stockpile`):
 
 - `SeloStockpile.toc`: the manifest (`## Interface`, `## Title: SeloStockpile`, `## OptionalDeps: TradeSkillMaster`, `## SavedVariables: StockpileDB`, then the Lua files in load order). The SavedVariables global keeps its former name on purpose: the settings file carried over from `Stockpile.lua` assigns `StockpileDB`; renaming the global would lose them.
-- `core`: `Locale.lua` (the strings, `ns.L`), `Core.lua` (pure logic: money, dates, selling plan, rules, rows and totals; no frame, no WoW API, today passed in as a `YYYY-MM-DD` key), `Tsm.lua` (counts and prices read through `TSM_API`).
+- `core`: `Locale.lua` (the strings, `ns.L`), `Core.lua` (pure logic: money, prices typed in the editor, signals, rows, order and summary; no frame, no WoW API), `Tsm.lua` (counts and prices read through `TSM_API`).
 - `ui`: `UI.lua`: the window, its actions (post, auction house search, track and untrack), the events, the `/stockpile` slash command; it calls `core` only.
 
 Dev tooling only, never copied into the game: `package.json`, `package-lock.json`, `check-syntax.mjs`, `test-core.mjs`, `tests/`, `node_modules/`.

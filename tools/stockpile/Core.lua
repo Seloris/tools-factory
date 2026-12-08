@@ -1,13 +1,14 @@
 local _, ns = ...
-local L = ns.L
 
--- Pure logic, no frame and no WoW API: dates are "YYYY-MM-DD" keys passed in, money is copper.
+-- Pure logic, no frame and no WoW API: money is copper.
 local Core = {}
 ns.Core = Core
 
-local CUT = 0.95    -- what reaches you after the 5% auction house cut
-local EARLY = 1.5   -- up 50% against what you paid sells a third
-local STOP = 0.85   -- down 15% against what you paid, and still falling, sells all
+local CUT = 0.95             -- what reaches you after the 5% auction house cut
+local SUGGEST_BUY, SUGGEST_SELL = 0.85, 1.2   -- "Suggest from TSM": buy under 85%, sell over 120% of market value
+local GAUGE_BUY, GAUGE_SPAN = 0.30, 0.42      -- on the gauge, buy under sits at 30% and sell over at 72%
+local NEAR_SHOWN = 3         -- items in the "Almost there" strip
+Core.CUT = CUT
 
 local floor, max, min, format = math.floor, math.max, math.min, string.format
 local GOLD, SILVER, COPPER = "|cffffd100g|r", "|cffc8c8d0s|r", "|cffe8954cc|r"
@@ -37,169 +38,128 @@ function Core.pct(ratio)
   return (p >= 0 and "+" or "") .. format("%d", p) .. "%"
 end
 
--- Dates ------------------------------------------------------------------
-
-local MONTHS = { "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" }
-local WEEKDAYS = { "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat" }
-
-local function split(key)
-  local y, m, d = key:match("^(%d%d%d%d)-(%d%d)-(%d%d)$")
-  return tonumber(y), tonumber(m), tonumber(d)
+-- Plain money for an input: "1g 48s 75c", zero parts left out.
+function Core.moneyText(copper)
+  local c = floor(copper + 0.5)
+  local parts = {}
+  if c >= 10000 then parts[#parts + 1] = format("%dg", floor(c / 10000)) end
+  if floor(c / 100) % 100 > 0 then parts[#parts + 1] = format("%ds", floor(c / 100) % 100) end
+  if c % 100 > 0 or c == 0 then parts[#parts + 1] = format("%dc", c % 100) end
+  return table.concat(parts, " ")
 end
 
-local function monthDays(y, m)
-  if m == 2 then return (y % 4 == 0 and (y % 100 ~= 0 or y % 400 == 0)) and 29 or 28 end
-  return (m == 4 or m == 6 or m == 9 or m == 11) and 30 or 31
+-- "1g 49s", "58s", "2g10s5c", or a bare number of gold ("1.49"); nil when anything else is typed.
+function Core.parseMoney(text)
+  if not text then return nil end
+  local s = text:gsub("^%s+", ""):gsub("%s+$", "")
+  local gold = tonumber(s:match("^%d+%.?%d*$") or "")
+  if gold then return floor(gold * 10000 + 0.5) end
+  local total, unit = 0, { g = 10000, s = 100, c = 1 }
+  local rest = s:gsub("(%d+)%s*([gsc])", function(n, u)
+    total = total + tonumber(n) * unit[u]
+    return ""
+  end)
+  if s == "" or rest:match("%S") then return nil end
+  return total
 end
 
-function Core.validDate(key)
-  local y, m, d = split(key or "")
-  return y ~= nil and m >= 1 and m <= 12 and d >= 1 and d <= monthDays(y, m)
+-- Bands -----------------------------------------------------------------------
+
+-- nil when the bands can be saved, else the reason: a key of ns.L.
+function Core.bandError(buy, sell, target)
+  if not buy or buy <= 0 then return "badBuy" end
+  if not sell or sell <= 0 then return "badSell" end
+  if buy >= sell then return "badOrder" end
+  if sell * 95 <= buy * 100 then return "badCut" end   -- integers: sell after the cut must pay more than buy
+  if not target or target < 0 then return "badTarget" end
 end
 
--- Days since 1970-01-01 (Howard Hinnant's days_from_civil).
-local function dayNumber(key)
-  local y, m, d = split(key)
-  if m <= 2 then y = y - 1 end
-  local era = floor(y / 400)
-  local yoe = y - era * 400
-  local doy = floor((153 * ((m + 9) % 12) + 2) / 5) + d - 1
-  return era * 146097 + yoe * 365 + floor(yoe / 4) - floor(yoe / 100) + doy - 719468
+-- One round trip, after the cut: copper each and ratio against the buy price.
+function Core.margin(buy, sell)
+  local each = sell * CUT - buy
+  return each, each / buy
 end
 
-function Core.daysBetween(from, to) return dayNumber(to) - dayNumber(from) end
-
-function Core.shortDate(key)
-  local _, m, d = split(key)
-  return format("%02d %s", d, MONTHS[m])
+function Core.suggest(market, region)
+  local base = market or region
+  if not base then return nil end
+  return floor(base * SUGGEST_BUY + 0.5), floor(base * SUGGEST_SELL + 0.5)
 end
 
-function Core.longDate(key)
-  return WEEKDAYS[(dayNumber(key) + 4) % 7 + 1] .. " " .. Core.shortDate(key)
+function Core.gaugePos(price, buy, sell)
+  return max(0, min(1, GAUGE_BUY + GAUGE_SPAN * (price - buy) / (sell - buy)))
 end
 
-function Core.range(from, to)
-  local y1, m1, d1 = split(from)
-  local y2, m2, d2 = split(to)
-  if y1 ~= y2 then return format("%d %s %d - %d %s %d", d1, MONTHS[m1], y1, d2, MONTHS[m2], y2) end
-  if m1 ~= m2 then return format("%d %s - %d %s %d", d1, MONTHS[m1], d2, MONTHS[m2], y2) end
-  return format("%d-%d %s %d", d1, d2, MONTHS[m2], y2)
-end
+-- Rows ------------------------------------------------------------------------
 
--- "Name, d1 d2 d3 end": the name, then the three selling days and the end date, in order.
-function Core.parseTitle(text)
-  local dates = {}
-  for key in text:gmatch("%d%d%d%d%-%d%d%-%d%d") do dates[#dates + 1] = key end
-  local name = (text:match("^(.-)%d%d%d%d%-") or ""):gsub("[%s,]+$", ""):gsub("^%s+", "")
-  if name == "" or #dates ~= 4 then return nil end
-  for i = 1, 4 do
-    if not Core.validDate(dates[i]) or (i > 1 and dates[i] < dates[i - 1]) then return nil end
-  end
-  return name, dates
-end
-
-function Core.titleEditText(name, dates)
-  return name .. ", " .. table.concat(dates, " ")
-end
-
--- Plan and rows -------------------------------------------------------------
-
--- Thirds of the stockpile due by the plan on that day: one from the first selling day, two from the second, all from the third.
-function Core.planThirds(dates, today)
-  if today >= dates[3] then return 3 end
-  if today >= dates[2] then return 2 end
-  if today >= dates[1] then return 1 end
-  return 0
-end
-
--- e: held, posted (own auctions, counted in held), bags (this character), paid each, price now, prev (previous day's snapshot), base (peak held), target.
-function Core.row(e, dates, today)
-  local held, price, paid, prev = e.held or 0, e.price, e.paid, e.prev
-  local r = { held = held, price = price, paid = paid, base = max(e.base or 0, held), target = e.target }
-  r.early = (price and paid and paid > 0 and price >= paid * EARLY) or false
-  r.stop = (price and paid and prev and price <= paid * STOP and price < prev) or false
-  local thirds = Core.planThirds(dates, today)
-  if r.early and thirds < 1 then thirds = 1 end
-  if r.stop then thirds = 3 end
-  -- Measured against the peak, so a tranche already sold or posted is never asked again.
-  r.due = max(0, held - (e.posted or 0) - (r.base - floor(r.base * thirds / 3)))
-  local bags = e.bags or 0
-  if r.due == 0 then
-    r.action = "hold"
-  elseif bags > 0 then
-    r.action, r.n = "sell", min(r.due, bags)
-  else
-    r.action, r.n = "fetch", r.due
-  end
-  r.toBuy = (e.target and held < e.target) and (e.target - held) or 0
+-- e: held (all characters, auctions included), posted (on the auction house), bags (this character), bank, price now,
+-- paid each, buyUnder, sellOver, target.
+-- signal: "none" (no price), "set" (no bands), "buy", "sell" or "wait".
+function Core.row(e)
+  local r = { held = e.held, bags = e.bags, bank = e.bank, price = e.price, paid = e.paid,
+    buyUnder = e.buyUnder, sellOver = e.sellOver, target = e.target }
+  local held, price, buy, sell = e.held, e.price, e.buyUnder, e.sellOver
   if price then
-    r.gross = held * price
-    r.worth = r.gross * CUT
-    r.change = (prev and prev > 0) and (price - prev) / prev or nil
+    r.worth = held * price * CUT
+    if r.paid then r.paidAll = held * r.paid; r.profit = r.worth - r.paidAll end
+  elseif r.paid then
+    r.paidAll = held * r.paid
   end
-  if paid then
-    r.cost = held * paid
-    r.breakEven = paid / CUT
-    if r.worth then
-      r.profit = r.worth - r.cost
-      r.pct = r.cost > 0 and r.profit / r.cost or nil
-    end
+  if not price then r.signal = "none"; return r end
+  if not (buy and sell) then r.signal = "set"; return r end
+  r.gauge = Core.gaugePos(price, buy, sell)
+  local unposted = held - (e.posted or 0)   -- goods already on the auction house are not asked again
+  if price >= sell and unposted > 0 then
+    r.signal, r.n, r.post = "sell", unposted, min(unposted, e.bags)
+    r.band = (price - sell) / sell
+    r.worthN = unposted * price * CUT
+    if r.paid then r.gain = r.worthN - unposted * r.paid end
+  elseif price <= buy and r.target and held < r.target then
+    r.signal, r.n = "buy", r.target - held
+    r.band = (price - buy) / buy
+    r.cost = r.n * price
+    r.gain = r.n * (sell * CUT - price)
+  else
+    r.signal = "wait"
+    if r.target and held < r.target then r.near, r.nearKind = (price - buy) / buy, "buy" end
+    if unposted > 0 and (not r.near or (sell - price) / sell < r.near) then r.near, r.nearKind = (sell - price) / sell, "sell" end
   end
   return r
 end
 
-function Core.totals(rows)
-  local t = { lines = #rows, invested = 0, gross = 0, worth = 0, profit = 0, profitCost = 0, toBuy = 0, buyCost = 0,
-    buyLines = 0, priced = false }
+local RANK = { sell = 1, buy = 2, wait = 3, set = 4, none = 5 }
+
+-- Sell, then Buy, the biggest gain first; then Wait, the nearest first; then Set prices; then no price.
+function Core.sortGoods(rows)
+  for i, r in ipairs(rows) do r.index = i end
+  table.sort(rows, function(a, b)
+    if RANK[a.signal] ~= RANK[b.signal] then return RANK[a.signal] < RANK[b.signal] end
+    local ga, gb, na, nb = a.gain or 0, b.gain or 0, a.near or math.huge, b.near or math.huge
+    if ga ~= gb then return ga > gb end
+    if na ~= nb then return na < nb end
+    return a.index < b.index
+  end)
+  return rows
+end
+
+-- The cards, the Deals badge and the "Almost there" strip, over rows already sorted or not.
+function Core.summary(rows)
+  local t = { buys = 0, sells = 0, buyCost = 0, buyGain = 0, sellWorth = 0, sellGain = 0, worth = 0, paid = 0,
+    profit = 0, profitPaid = 0, priced = false, near = {} }
   for _, r in ipairs(rows) do
-    t.invested = t.invested + (r.cost or 0)
-    if r.gross then t.priced = true; t.gross = t.gross + r.gross; t.worth = t.worth + r.worth end
-    if r.profit then t.profit = t.profit + r.profit; t.profitCost = t.profitCost + r.cost end
-    if r.toBuy > 0 then
-      t.buyLines = t.buyLines + 1
-      t.toBuy = t.toBuy + r.toBuy
-      t.buyCost = t.buyCost + r.toBuy * (r.price or 0)
+    if r.signal == "buy" then
+      t.buys, t.buyCost, t.buyGain = t.buys + 1, t.buyCost + r.cost, t.buyGain + r.gain
+    elseif r.signal == "sell" then
+      t.sells, t.sellWorth, t.sellGain = t.sells + 1, t.sellWorth + r.worthN, t.sellGain + (r.gain or 0)
+    elseif r.signal == "wait" and r.near then
+      t.near[#t.near + 1] = r
     end
+    if r.worth then t.priced, t.worth = true, t.worth + r.worth end
+    if r.paidAll then t.paid = t.paid + r.paidAll end
+    if r.profit then t.profit, t.profitPaid = t.profit + r.profit, t.profitPaid + r.paidAll end
   end
-  t.pct = t.profitCost > 0 and t.profit / t.profitCost or nil
+  t.pct = t.profitPaid > 0 and t.profit / t.profitPaid or nil
+  table.sort(t.near, function(a, b) return a.near < b.near end)
+  for i = #t.near, NEAR_SHOWN + 1, -1 do t.near[i] = nil end
   return t
-end
-
-local function inDays(n)
-  if n == 0 then return L.today end
-  if n == 1 then return L.inOneDay end
-  return format(L.inDays, n)
-end
-
--- The card follows the plan's phase: before the first selling day Buy or Hold, from it Sell or Hold.
-function Core.nextStep(dates, today, rows)
-  local note
-  if today < dates[1] then
-    note = format(L.noteFirst, Core.longDate(dates[1]), inDays(Core.daysBetween(today, dates[1])))
-  elseif today < dates[2] then
-    note = format(L.noteSecond, Core.longDate(dates[2]), inDays(Core.daysBetween(today, dates[2])))
-  elseif today < dates[3] then
-    note = format(L.noteThird, Core.longDate(dates[3]), inDays(Core.daysBetween(today, dates[3])))
-  elseif today <= dates[4] then
-    note = format(L.noteEnd, Core.longDate(dates[4]), inDays(Core.daysBetween(today, dates[4])))
-  else
-    note = format(L.notePassed, Core.longDate(dates[4]))
-  end
-  if #rows == 0 then return L.stepAdd, note end
-  for _, r in ipairs(rows) do
-    if today < dates[1] and r.toBuy > 0 then return L.stepBuy, note end
-    if today >= dates[1] and r.due > 0 then return L.stepSell, note end
-  end
-  return L.stepHold, note
-end
-
--- One price snapshot per item and day, taken at the first compute of the day; prev is the latest earlier day's.
-function Core.takeSnapshot(e, price, today)
-  if not price then return end
-  local s = e.snap
-  if not s then
-    e.snap = { day = today, price = price }
-  elseif s.day < today then
-    s.prev, s.day, s.price = s.price, today, price
-  end
 end

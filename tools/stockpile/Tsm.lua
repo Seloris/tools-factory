@@ -17,12 +17,16 @@ function Tsm.read(itemID)
   local ok, player, alts, auctions, altAuctions = pcall(TSM_API.GetPlayerTotals, s)
   local okW, warbank = pcall(TSM_API.GetWarbankQuantity, s)
   local okB, bank = pcall(TSM_API.GetBankQuantity, s)
+  local lowest, market = price("DBMinBuyout", s), price("DBMarket", s)
   return {
     posted = ok and (auctions + altAuctions) or 0,
     held = (ok and (player + alts + auctions + altAuctions) or 0) + (okW and warbank or 0),
     bank = okB and bank or 0,
     bags = C_Item.GetItemCount(itemID),
-    price = price("DBMinBuyout", s) or price("DBMarket", s),
+    price = lowest or market,
     paid = price("SmartAvgBuy", s),
+    market = market,
+    region = price("DBRegionMarketAvg", s),
+    lowest = lowest,
   }
 end
