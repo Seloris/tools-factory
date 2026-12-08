@@ -3,7 +3,7 @@ local L, Core, Tsm, Scan = ns.L, ns.Core, ns.Tsm, ns.Scan
 local format, floor, max, min = string.format, math.floor, math.max, math.min
 local money, pct = Core.money, Core.pct
 
-local W, H, ROW_H, ROWS, DEAL_H, DEALS = 1036, 600, 24, 15, 58, 5
+local W, H, ROW_H, ROWS, DEAL_H, DEALS = 1106, 600, 24, 15, 58, 5
 local DIM, ORANGE, GREEN, RED, GREY, GOLD = "|cffa8a8a8", "|cffffb400", "|cff3fe03f", "|cffff4a4a", "|cff808080", "|cffffd100"
 local DASH = GREY .. "—|r"
 local C_BUY, C_SELL, C_SET = { 0.25, 0.88, 0.25 }, { 1, 0.82, 0 }, { 1, 0.71, 0 }
@@ -16,6 +16,10 @@ local state = { tab = "deals", offset = 0, list = {}, sum = Core.summary({}), ts
 
 local function signed(value, text) return (value >= 0 and GREEN or RED) .. text .. "|r" end
 local function chat(msg) DEFAULT_CHAT_FRAME:AddMessage(msg) end
+
+-- The market indicator's word in its colour (Core.market), « — » without one.
+local MARKET = { hot = GREEN, good = GOLD, slow = ORANGE, trap = RED, cheap = "|cff8ab5ff", normal = DIM }
+local function marketWord(m) return m and MARKET[m.kind] .. L[m.kind] .. "|r" or DASH end
 
 local function itemLabel(id)
   local name, _, quality = C_Item.GetItemInfo(id)
@@ -428,6 +432,8 @@ for i, kind in ipairs({ "buy", "sell" }) do
     d.qty = text(d, "GameFontNormal", "RIGHT")
     d.qty:SetPoint("TOPRIGHT", -122, -7)
     d.qty:SetTextColor(color[1], color[2], color[3])
+    d.mk = text(d, "GameFontHighlightSmall", "RIGHT")   -- the market indicator, left of the quantity
+    d.mk:SetPoint("RIGHT", d.qty, "LEFT", -10, 0)
     d.gauge = newGauge(d, 110, 8)
     d.gauge:SetPoint("TOPLEFT", 10, -27)
     d.price = text(d, "GameFontHighlightSmall")
@@ -494,9 +500,11 @@ stripSkip:SetPoint("RIGHT", -10, 0)
 -- Goods tab: every tracked item -----------------------------------------------------
 
 local COLS = { { "item", 198, "LEFT" }, { "stock", 140 }, { "buy", 75 }, { "price", 80 }, { "sell", 75 },
-  { "gauge", 160, "CENTER" }, { "signal", 100, "CENTER" }, { "paid", 80 }, { "profit", 96 } }   -- profit: room for the sort arrow
+  { "gauge", 160, "CENTER" }, { "signal", 100, "CENTER" }, { "market", 70, "CENTER" }, { "paid", 80 },
+  { "profit", 96 } }   -- profit: room for the sort arrow
 local HEADERS = { item = L.colItem, stock = L.colStock, buy = GREEN .. L.colBuyUnder .. "|r", price = L.colPrice,
-  sell = GOLD .. L.colSellOver .. "|r", gauge = L.colGauge, signal = L.colSignal, paid = L.colPaid, profit = L.colProfit }
+  sell = GOLD .. L.colSellOver .. "|r", gauge = L.colGauge, signal = L.colSignal, market = L.colMarket, paid = L.colPaid,
+  profit = L.colProfit }
 local COLX = {}
 do
   local x = 0
@@ -570,10 +578,10 @@ local heads = newHeads(goods, ROW_H)
 
 -- Flip tab: what to buy at Blackwater and resell at home ------------------------------
 
-local FCOLS = { { "item", 230, "LEFT" }, { "bw", 140 }, { "target", 115 }, { "avg", 85 }, { "sold", 75 }, { "each", 95 },
-  { "pct", 55 }, { "n", 110 }, { "total", 95 } }
-local FHEAD = { item = L.colItem, bw = L.colBw, target = L.colTarget, avg = L.colAvg, sold = L.colSold, each = L.colEach,
-  pct = L.colPct, n = L.colN, total = L.colTotal }
+local FCOLS = { { "item", 230, "LEFT" }, { "bw", 140 }, { "target", 115 }, { "avg", 85 }, { "sold", 75 },
+  { "market", 70, "CENTER" }, { "each", 95 }, { "pct", 55 }, { "n", 110 }, { "total", 95 } }
+local FHEAD = { item = L.colItem, bw = L.colBw, target = L.colTarget, avg = L.colAvg, sold = L.colSold, market = L.colMarket,
+  each = L.colEach, pct = L.colPct, n = L.colN, total = L.colTotal }
 
 local flips = CreateFrame("Frame", nil, f)
 flips:SetSize(W - 32, 20 + ROWS * ROW_H)
@@ -662,21 +670,6 @@ local isCommodity   -- set with the actions: true when the item posts as a quant
 state.pending = {}
 local function queryOwned() if state.house then C_AuctionHouse.QueryOwnedAuctions({}) end end
 
-local function compute()
-  local tsm = Tsm.available()
-  local list = {}
-  state.owned = state.read and Core.listedNow(state.read, state.pending, GetTime())
-  for _, e in ipairs(db.items) do
-    local d = tsm and Tsm.read(e.id) or { held = 0, bags = 0, bank = 0 }
-    local r = Core.row({ held = d.held, posted = d.posted, bags = d.bags, bank = d.bank, price = d.price, paid = d.paid,
-      buyUnder = e.buyUnder, sellOver = e.sellOver, target = e.target, sold = d.sold, batch = e.batch,
-      listed = state.owned and (state.owned[e.id] or 0) })
-    r.entry, r.market, r.region, r.lowest = e, d.market, d.region, d.lowest
-    list[#list + 1] = r
-  end
-  state.list, state.sum, state.tsm = Core.sortGoods(list), Core.summary(list), tsm
-end
-
 local function houseName(house) return house == BLACKWATER and L.blackwater or house end
 
 -- This realm's scans, by house: { time, count, items }.
@@ -694,7 +687,28 @@ local function saleStats(id)
     s = { Tsm.saleStats(id) }
     statsCache[id] = s
   end
-  return s[1], s[2]
+  return s[1], s[2], s[3]
+end
+
+-- The market indicator's current price is the faction house's last scan, else TSM's min buyout.
+local function compute()
+  local tsm = Tsm.available()
+  local home = scans()[UnitFactionGroup("player")]
+  local list = {}
+  state.owned = state.read and Core.listedNow(state.read, state.pending, GetTime())
+  for _, e in ipairs(db.items) do
+    local d = tsm and Tsm.read(e.id) or { held = 0, bags = 0, bank = 0 }
+    local it = home and home.items[e.id]
+    local usual, _, rate
+    if tsm then usual, _, rate = saleStats(e.id) end
+    local r = Core.row({ held = d.held, posted = d.posted, bags = d.bags, bank = d.bank, price = d.price, paid = d.paid,
+      buyUnder = e.buyUnder, sellOver = e.sellOver, target = e.target, sold = d.sold, batch = e.batch,
+      listed = state.owned and (state.owned[e.id] or 0), current = it and it[1] or d.lowest, usual = usual, rate = rate,
+      ahead = it and Core.ahead(it[3], it[1]) or 0 })
+    r.entry, r.market, r.region, r.lowest = e, d.market, d.region, d.lowest
+    list[#list + 1] = r
+  end
+  state.list, state.sum, state.tsm = Core.sortGoods(list), Core.summary(list), tsm
 end
 
 -- Resale is at the logged-in character's faction house; no flip without TSM or without both scans.
@@ -719,6 +733,7 @@ local function fillDeal(d, r)
   d.icon:SetTexture(C_Item.GetItemIconByID(r.entry.id))
   d.name:SetText(itemLabel(r.entry.id))
   d.gauge.place(r.gauge)
+  d.mk:SetText(marketWord(r.indicator))
   local band = GREEN .. pct(r.band) .. "|r"
   if r.signal == "buy" then
     d.qty:SetText(format(L.sigBuy, r.n))
@@ -806,6 +821,7 @@ local function fillRow(row, r)
   local bar = (r.signal == "set" and C_SET) or color
   row.bar:SetShown(bar ~= nil)
   if bar then row.bar:SetColorTexture(bar[1], bar[2], bar[3]) end
+  c.market:SetText(marketWord(r.indicator))
   c.paid:SetText(r.paid and money(r.paid) or DASH)
   c.profit:SetText(r.profit and signed(r.profit, money(r.profit, true)) or DASH)
 end
@@ -935,6 +951,7 @@ local function fillFlipRow(row, r)
   c.target:SetText(money(r.target) .. (r.capped and L.capTag or ""))
   c.avg:SetText(money(r.avg))
   c.sold:SetText(Core.perDay(r.sold))
+  c.market:SetText(marketWord(r.indicator))
   c.each:SetText(GREEN .. money(r.each, true) .. "|r")
   c.pct:SetText(GREEN .. pct(r.pct) .. "|r")
   c.n:SetText(format("%d", r.n) .. (r.blind and L.noDepth or not r.all and L.threeDays or r.single and L.onePrice
@@ -1289,6 +1306,15 @@ end
 
 local function line(k, v) GameTooltip:AddDoubleLine(k, v, 0.66, 0.66, 0.66, 1, 1, 1) end
 
+-- The market indicator in plain words, then the numbers behind it.
+local function addMarket(m)
+  if not m then return end
+  GameTooltip:AddLine(marketWord(m) .. ": " .. L[m.kind .. "Tip"], 1, 1, 1, true)
+  line(L.tipMkPrice, format(L.tipMkVs, money(m.cur), money(m.usual), pct(m.gap)))
+  line(L.tipMkDays, m.days and format(L.tipMkAt, Core.perDay(m.days), Core.perDay(m.sold)) or DASH)
+  line(L.tipMkRate, m.rate and format("%.3f", m.rate) or DASH)
+end
+
 -- Under every row's tooltip: TSM's own figures, then each house's last scan of the item, Blackwater's cheapest price
 -- levels (else, and at the faction house, its lowest buyout and quantity listed) and the scan's age.
 local DEPTH_SHOWN = 4
@@ -1325,6 +1351,7 @@ function ns.flipTip(owner, r)
   line(r.all and format(L.tipBuyAll, r.n) or format(L.tipBuyDays, r.n, Core.perDay(r.sold)), money(r.cost))
   if r.single then GameTooltip:AddLine(format(L.tipSingle, r.n, money(r.top)), 1, 0.71, 0) end
   if r.blind then GameTooltip:AddLine(L.tipNoDepth, 1, 0.71, 0) end
+  addMarket(r.indicator)
   addDetail(r.id)
   GameTooltip:AddLine(L.tipClick, C_BUY[1], C_BUY[2], C_BUY[3])
   GameTooltip:Show()
@@ -1349,6 +1376,7 @@ function ns.showTip(owner, r)
     GameTooltip:AddDoubleLine(L.tipBank, format("%d", r.bank), 0.66, 0.66, 0.66, 1, 1, 1)
     GameTooltip:AddDoubleLine(L.tipHeld, format("%d", r.held), 0.66, 0.66, 0.66, 1, 1, 1)
   end
+  addMarket(r.indicator)
   addDetail(r.entry.id)
   GameTooltip:Show()
 end

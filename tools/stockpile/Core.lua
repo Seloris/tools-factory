@@ -91,6 +91,43 @@ function Core.gaugePos(price, buy, sell)
   return max(0, min(1, GAUGE_BUY + GAUGE_SPAN * (price - buy) / (sell - buy)))
 end
 
+-- Market indicator ------------------------------------------------------------
+
+-- Gaps are of the usual price, days are days of sales.
+local MARKET = { near = 0.05, hot = 0.15, hotDays = 1, goodDays = 3, trap = 0.5, trapRate = 0.1, trapSold = 1 }
+
+-- What is listed at or under price, from a scan's price levels; 0 without them.
+function Core.ahead(levels, price)
+  local n = 0
+  for _, l in ipairs(levels or {}) do
+    if l[1] <= price then n = n + l[2] end
+  end
+  return n
+end
+
+-- cur: current lowest buyout; usual: average sale price; sold: sold per day; rate: sale rate; qty: what is to sell; ahead:
+-- what is listed at or under cur. { kind, gap, days (nil when nothing sells), cur, usual, sold, rate }, nil without prices.
+-- kind: "trap", "cheap", "normal", "hot", "good" or "slow".
+function Core.market(cur, usual, sold, rate, qty, ahead)
+  if not (cur and usual and usual > 0) then return nil end
+  local m = { gap = (cur - usual) / usual, sold = sold, rate = rate, cur = cur, usual = usual }
+  if sold and sold > 0 then m.days = (qty + ahead) / sold end
+  if m.gap > MARKET.trap and ((rate and rate < MARKET.trapRate) or (sold and sold < MARKET.trapSold)) then
+    m.kind = "trap"
+  elseif m.gap <= -MARKET.near then
+    m.kind = "cheap"
+  elseif m.gap < MARKET.near then
+    m.kind = "normal"
+  elseif m.days and m.days <= MARKET.hotDays and m.gap >= MARKET.hot then
+    m.kind = "hot"
+  elseif m.days and m.days <= MARKET.goodDays then
+    m.kind = "good"
+  else
+    m.kind = "slow"
+  end
+  return m
+end
+
 -- Rows ------------------------------------------------------------------------
 
 -- A batch: the one saved for the item, else about one day of sales, at least 20, at most what is held.
@@ -112,17 +149,22 @@ function Core.row(e)
   elseif r.paid then
     r.paidAll = held * r.paid
   end
+  local unposted = held - (e.posted or 0)   -- goods already on the auction house are not asked again
+  r.indicator = Core.market(e.current, e.usual, e.sold, e.rate, max(0, unposted), e.ahead or 0)
   if not price then r.signal = "none"; return r end
   if not (buy and sell) then r.signal = "set"; return r end
   r.gauge = Core.gaugePos(price, buy, sell)
-  local unposted = held - (e.posted or 0)   -- goods already on the auction house are not asked again
-  if price >= sell and unposted > 0 then
-    -- one batch listed at a time: post what tops the listed up to a batch, from the bags
-    r.signal, r.n, r.batch = "sell", unposted, Core.batchSize(e.batch, e.sold, held)
+  local kind = r.indicator and r.indicator.kind
+  if price >= sell and unposted > 0 and kind ~= "trap" then   -- a trap's price will not hold: no sell
+    -- one batch listed at a time: post what tops the listed up to a batch, from the bags; slow: one batch in all, before
+    -- the price falls back
+    r.batch = Core.batchSize(e.batch, e.sold, held)
+    local n = kind == "slow" and min(unposted, r.batch) or unposted
+    r.signal, r.n = "sell", n
     r.post = max(0, min(r.batch - (e.listed or 0), e.bags))
     r.band = (price - sell) / sell
-    r.worthN = unposted * price * CUT
-    if r.paid then r.gain = r.worthN - unposted * r.paid end
+    r.worthN = n * price * CUT
+    if r.paid then r.gain = r.worthN - n * r.paid end
   elseif price <= buy and r.target and held < r.target then
     r.signal, r.n = "buy", r.target - held
     r.band = (price - buy) / buy
@@ -131,7 +173,7 @@ function Core.row(e)
   else
     r.signal = "wait"
     if r.target and held < r.target then r.near, r.nearKind = (price - buy) / buy, "buy" end
-    if unposted > 0 and (not r.near or (sell - price) / sell < r.near) then r.near, r.nearKind = (sell - price) / sell, "sell" end
+    if unposted > 0 and price < sell and (not r.near or (sell - price) / sell < r.near) then r.near, r.nearKind = (sell - price) / sell, "sell" end
   end
   return r
 end
@@ -371,7 +413,7 @@ function Core.flips(bw, home, rules, stats)
     if not h or buy >= h[1] then
       t.dear = t.dear + 1
     else
-      local avg, sold = stats(id)
+      local avg, sold, rate = stats(id)
       if not (avg and sold) or sold < rules.sold then
         t.slow = t.slow + 1
       else
@@ -399,7 +441,8 @@ function Core.flips(bw, home, rules, stats)
           else
             t.list[#t.list + 1] = { id = id, buy = buy, top = top, listed = listed, home = h[1], homeListed = h[2],
               target = target, capped = cap < h[1], cap = cap, avg = avg, sold = sold, each = total / n, pct = total / cost,
-              n = n, all = n < days, single = b[3] ~= nil and used == 1 and n < days, blind = b[3] == nil, cost = cost, total = total }
+              n = n, all = n < days, single = b[3] ~= nil and used == 1 and n < days, blind = b[3] == nil, cost = cost, total = total,
+              indicator = Core.market(h[1], avg, sold, rate, n, Core.ahead(h[3], h[1])) }
             t.spend, t.profit = t.spend + cost, t.profit + total
           end
         end

@@ -595,6 +595,65 @@ eq(fresh[31], nil, "a row outside the batch is not taken")
 eq(fresh[5][1], 1, "an earlier batch's item stays")
 eq(C.rescanMerge(fresh, { 40 }, {}), 0, "empty answer: none listed")
 
+-- Market indicator: the current price against the usual one, and the days to sell (qty + listed ahead) at sold per day.
+local function mk(cur, sold, rate, qty, ahead) return C.market(cur, 1000, sold, rate, qty, ahead) end
+eq(mk(1200, 10, 0.5, 5, 3).kind, "hot", "20% above, under a day: hot")
+near(mk(1200, 10, 0.5, 5, 3).gap * 100, 20, "gap of the usual price")
+near(mk(1200, 10, 0.5, 5, 3).days * 10, 8, "days: 8 at 10 a day")
+eq(mk(1150, 10, 0.5, 10, 0).kind, "hot", "15% and 1 day exactly: hot")
+eq(mk(1140, 10, 0.5, 5, 0).kind, "good", "under 15% above: good")
+eq(mk(1200, 10, 0.5, 30, 0).kind, "good", "3 days exactly: good")
+eq(mk(1200, 10, 0.5, 31, 0).kind, "slow", "over 3 days: slow")
+eq(mk(1200, 10, 0.5, 25, 6).kind, "slow", "the listings ahead count")
+eq(mk(1200, 0, 0.5, 5, 0).kind, "slow", "nothing sold: slow")
+eq(mk(1200, 0, 0.5, 5, 0).days, nil, "nothing sold: no days")
+eq(mk(1200, nil, nil, 5, 0).kind, "slow", "no sales data: slow")
+eq(mk(1600, 10, 0.05, 1, 0).kind, "trap", "60% above, rate under 0.1: trap")
+eq(mk(1600, 0.5, 0.5, 1, 0).kind, "trap", "60% above, under 1 a day: trap")
+eq(mk(1600, 0.5, nil, 1, 0).kind, "trap", "no rate: judged on sold per day")
+eq(mk(1600, 10, 0.5, 1, 0).kind, "hot", "60% above but sells: hot")
+eq(mk(1500, 10, 0.05, 1, 0).kind, "hot", "50% exactly: no trap")
+eq(mk(900, 10, 0.5, 1, 0).kind, "cheap", "below usual: cheap")
+eq(mk(950, 10, 0.5, 1, 0).kind, "cheap", "5% under: cheap")
+eq(mk(960, 10, 0.5, 1, 0).kind, "normal", "4% under: normal")
+eq(mk(1040, 10, 0.5, 1, 0).kind, "normal", "4% above: normal")
+eq(mk(1050, 10, 0.5, 1, 0).kind, "good", "5% above: good")
+eq(C.market(nil, 1000, 10, 0.5, 1, 0), nil, "no current price: no indicator")
+eq(C.market(1000, nil, 10, 0.5, 1, 0), nil, "no usual price: no indicator")
+eq(C.ahead(nil, 120), 0, "no depth: nothing counted ahead")
+eq(C.ahead({ { 100, 3 }, { 120, 5 }, { 150, 2 } }, 120), 8, "listed at or under the price")
+
+-- Deals: no sell on a trap, one batch on a slow market, unchanged otherwise.
+r = row({ held = 100, bags = 18, price = 141000, paid = 104000, buyUnder = 110000, sellOver = 135000,
+  current = 141000, usual = 120000, sold = 4, rate = 0.3, ahead = 0 })
+eq(r.indicator.kind, "slow", "row: slow market")
+eq(r.signal, "sell", "slow: still a sell")
+eq(r.n, 20, "slow: one batch (at least 20)")
+eq(r.post, 18, "slow: post the batch from the bags")
+near(r.gain, 20 * 29950, "slow: gain on the batch")
+near(r.worthN, 20 * 133950, "slow: worth of the batch")
+r = row({ held = 100, bags = 18, price = 141000, buyUnder = 110000, sellOver = 135000,
+  current = 141000, usual = 90000, sold = 0.5, rate = 0.3, ahead = 0 })
+eq(r.indicator.kind, "trap", "row: trap")
+eq(r.signal, "wait", "trap: no sell")
+eq(r.near, nil, "trap: not almost there")
+r = row({ held = 100, bags = 18, price = 141000, buyUnder = 110000, sellOver = 135000,
+  current = 141000, usual = 120000, sold = 200, rate = 0.5, ahead = 0 })
+eq(r.indicator.kind, "hot", "row: hot")
+eq(r.n, 100, "hot: sell everything")
+eq(row({ held = 5, price = 141000, buyUnder = 110000, sellOver = 135000 }).indicator, nil, "no market data: no indicator")
+r = row({ held = 5, price = 141000, current = 141000, usual = 120000, sold = 200, rate = 0.5 })
+eq(r.signal, "set", "no bands: set prices")
+eq(r.indicator.kind, "hot", "no bands: the indicator still shows")
+r = row({ held = 5, current = 141000, usual = 120000, sold = 200, rate = 0.5 })
+eq(r.signal, "none", "no price now")
+eq(r.indicator.kind, "hot", "no price now: the indicator from the scan still shows")
+
+-- Flips carry the indicator: home lowest against the usual price, the quantity to buy plus the home listings ahead.
+fl = C.flips({ [7] = one(100, 10) }, { [7] = one(1000, 1) }, rules, function() return 800, 5, 0.3 end)
+eq(fl.list[1].indicator.kind, "good", "flip: 25% above, 2.2 days")
+near(fl.list[1].indicator.days * 10, 22, "flip: 10 to sell plus 1 listed, at 5 a day")
+
 -- After the shopping list's price depth search: lines still to buy take the flip's quantity and dearest price that pays.
 local sized = { C.listAdd({}, 1, 1, 100), C.listAdd({}, 2, 4, 100), C.listAdd({}, 3, 4, 100), C.listAdd({}, 4, 3, 100),
   C.listAdd({}, 5, 20, 100) }

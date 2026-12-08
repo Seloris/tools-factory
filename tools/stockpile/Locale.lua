@@ -164,6 +164,17 @@ ns.L = {
   tipSoldPerDay = "Region sold per day", tipScan = "%s · %s",
   tipClick = "Click: search it at this auction house.",
 
+  colMarket = "Market",   -- the market indicator, its word and what it means
+  hot = "Hot", good = "Good", slow = "Slow", trap = "Trap", cheap = "Cheap", normal = "Normal",
+  hotTip = "Well above the usual price and it sells within a day: sell now.",
+  goodTip = "Above the usual price and it sells within about 3 days.",
+  slowTip = "Above the usual price but slow to sell: the price may return to normal first. Sell a small batch only.",
+  trapTip = "Far above the usual price with few sales: likely a fake price, do not count on it.",
+  cheapTip = "Below the usual price: a buy, not a sell.",
+  normalTip = "Close to the usual price.",
+  tipMkPrice = "Now vs usual", tipMkVs = "%s vs %s (%s)",
+  tipMkDays = "Days to sell", tipMkAt = "%s at %s / day", tipMkRate = "Sale rate",
+
   flipStart = "Scan %s to find flips",
   flipStartBoth = "Scan both auction houses to find flips",
   flipSteps = "1. At your faction's auction house, click Scan %s%s.\n"

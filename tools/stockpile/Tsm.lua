@@ -18,10 +18,12 @@ local function soldPerDay(s)
   return sold and sold / 1000
 end
 
--- Average sale price (region sale average, else market value) and sold per day, for a flip; nil when unknown.
+-- Average sale price (region sale average, else market value), sold per day and sale rate, for a flip and the market
+-- indicator; nil when unknown.
 function Tsm.saleStats(itemID)
   local s = "i:" .. itemID
-  return price("DBRegionSaleAvg", s) or price("DBMarket", s), soldPerDay(s)
+  local rate = price("DBRegionSaleRate * 1000", s)
+  return price("DBRegionSaleAvg", s) or price("DBMarket", s), soldPerDay(s), rate and rate / 1000
 end
 
 -- The figures TSM's own item tooltip shows, in its order, as { ns.L key, value, decimal }; a source missing on this client
