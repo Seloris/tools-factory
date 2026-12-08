@@ -86,6 +86,11 @@ The player who trades auction house goods comes here to know, item by item, when
 - **FR-74** — The Flip footer says to click a line to search the item, to buy at Blackwater and post at the faction's auction house, and that scans are shared by all characters; before both houses are scanned it only says what a scan records.
 - **FR-75** — Without TradeSkillMaster, the Flip tab lists no flips and its Flips card shows « — », no prices without TSM; the house cards and the scan still work.
 
+## Item categories
+
+- **FR-77** — The Goods lines, each Deals column and the flip lines are grouped by category, in this order: Plants (herbs), Elixirs (consumables: potions, elixirs, flasks…), Misc (everything else: essences, dyes, elemental, reagents…), Equipment (armor and weapons); the category comes from the game's item class, an item whose info is not loaded yet is in Misc until it loads; inside a category the items keep the order FR-51, FR-55 and FR-70 give.
+- **FR-78** — Each category has a header row, its name and its item count, above its items; clicking it folds or unfolds the category, its header staying; the fold state is saved account-wide, for each list on its own; a category with no item has no header.
+
 ## Without TradeSkillMaster
 
 - **FR-37** — When TradeSkillMaster is not loaded, a red banner says Stockpile needs it and to enable it then /reload; on Deals and Goods the cards show « — » and say no prices without TSM, the Goods lines keep their names, prices and targets with « — » for held, price now, gauge, signal, paid and profit, there are no deals, the editor still opens with its suggestion disabled, and the button reads « TSM needed », disabled.

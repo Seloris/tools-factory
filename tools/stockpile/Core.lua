@@ -188,6 +188,38 @@ function Core.fold(rows)
   return items, count
 end
 
+-- Item categories, in display order; an item's comes from its class and subclass (Trade Goods 7 / Herb 9,
+-- Consumable 0, Weapon 2, Armor 4), anything else, or info not loaded yet, is Misc.
+Core.CATEGORIES = { "plants", "elixirs", "misc", "equipment" }
+function Core.category(classID, subclassID)
+  if classID == 7 and subclassID == 9 then return "plants" end
+  if classID == 0 then return "elixirs" end
+  if classID == 2 or classID == 4 then return "equipment" end
+  return "misc"
+end
+
+-- The rows grouped by category: a header { header = category, count } above its rows, which keep their order;
+-- a folded category shows its header only, an empty one nothing.
+function Core.group(rows, catOf, folded)
+  local by = {}
+  for _, r in ipairs(rows) do
+    local c = catOf(r)
+    by[c] = by[c] or {}
+    by[c][#by[c] + 1] = r
+  end
+  local out = {}
+  for _, c in ipairs(Core.CATEGORIES) do
+    local list = by[c]
+    if list then
+      out[#out + 1] = { header = c, count = #list }
+      if not folded[c] then
+        for _, r in ipairs(list) do out[#out + 1] = r end
+      end
+    end
+  end
+  return out
+end
+
 -- "scanned 25 min ago", and whether the scan is old.
 function Core.scanAge(seconds)
   local L, m = ns.L, floor(seconds / 60)

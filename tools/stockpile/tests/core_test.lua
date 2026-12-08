@@ -285,6 +285,34 @@ local one = C.flips({ [7] = { 100, 10 } }, { [7] = { 1000, 1 } }, rules, functio
 eq(one.list[1].n, 1, "at least one to buy")
 eq(#C.flips({}, home, rules, statsOf).list, 0, "no Blackwater scan: no flip")
 
+-- Categories: from the item class and subclass; not loaded yet (nil) goes to Misc.
+eq(C.category(7, 9), "plants", "trade goods, herb")
+eq(C.category(0, 1), "elixirs", "consumable")
+eq(C.category(2, 7), "equipment", "weapon")
+eq(C.category(4, 2), "equipment", "armor")
+eq(C.category(7, 10), "misc", "elemental")
+eq(C.category(7, 12), "misc", "enchanting essence")
+eq(C.category(nil, nil), "misc", "info not loaded")
+
+-- Group: CATEGORIES order, a header with its count, rows keep their order, empty categories left out, folded rows hidden.
+local items = { { id = 1, c = "misc" }, { id = 2, c = "plants" }, { id = 3, c = "equipment" }, { id = 4, c = "plants" } }
+local function catOf(r) return r.c end
+local g = C.group(items, catOf, {})
+eq(#g, 7, "three headers and four rows")
+eq(g[1].header, "plants", "Plants first")
+eq(g[1].count, 2, "Plants count")
+eq(g[2].id, 2, "first plant")
+eq(g[3].id, 4, "order kept inside the category")
+eq(g[4].header, "misc", "no Elixirs header: empty")
+eq(g[5].id, 1, "misc row")
+eq(g[6].header, "equipment", "Equipment last")
+g = C.group(items, catOf, { plants = true })
+eq(#g, 5, "folded Plants hides its rows")
+eq(g[1].header, "plants", "folded header still shown")
+eq(g[1].count, 2, "folded header keeps its count")
+eq(g[2].header, "misc", "next category right after a folded one")
+eq(#C.group({}, catOf, {}), 0, "nothing tracked: no header")
+
 -- TSM group import string: the group path, then the tracked items.
 eq(C.tsmImport({}), nil, "nothing tracked: no import string")
 eq(C.tsmImport({ 2589 }), "group:Selo Stockpile,i:2589", "one item")

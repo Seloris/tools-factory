@@ -46,6 +46,7 @@ ns.L = {
   colItem = "Item", colStock = "Stock / target", colBuyUnder = "Buy under", colPrice = "Price now",
   colSellOver = "Sell over", colGauge = "Where the price is", colSignal = "Signal", colPaid = "Paid each",
   colProfit = "Profit if sold",
+  plants = "Plants", elixirs = "Elixirs", misc = "Misc", equipment = "Equipment",   -- category headers
   noBands = "no prices set",
 
   sigBuy = "Buy %d",

@@ -24,6 +24,14 @@ local function itemLabel(id)
   return (q and q.hex or "|cffffffff") .. (name or ("item:" .. id)) .. "|r"
 end
 
+-- A Goods or deal row (r.entry) or a flip row (r.id); Misc until the item's info loads (GET_ITEM_INFO_RECEIVED renders).
+local function categoryOf(r)
+  local id = r.entry and r.entry.id or r.id
+  local classID, subclassID = select(12, C_Item.GetItemInfo(id))
+  if not classID then C_Item.RequestLoadItemDataByID(id) end
+  return Core.category(classID, subclassID)
+end
+
 -- Window -------------------------------------------------------------------
 
 local f = CreateFrame("Frame", "SeloStockpileFrame", UIParent, "BackdropTemplate")
@@ -265,6 +273,30 @@ emptyText:SetWidth(570)
 emptyText:SetWordWrap(true)
 emptyText:SetText(L.emptyText)
 
+-- Category header row of a table: a click folds or unfolds the category (ns.toggleFold).
+local function newHead(parent, height)
+  local h = CreateFrame("Button", nil, parent)
+  h:SetSize(parent:GetWidth(), height)
+  fill(h, "BACKGROUND", 1, 1, 1, 0.07):SetAllPoints()
+  fill(h, "HIGHLIGHT", 1, 1, 1, 0.05):SetAllPoints()
+  h.label = text(h, "GameFontNormal")
+  h.label:SetPoint("LEFT", 8, 0)
+  h:SetScript("OnClick", function(self) ns.toggleFold(self.key, self.cat) end)
+  return h
+end
+
+local function newHeads(parent, height)
+  local heads = {}
+  for i = 1, #Core.CATEGORIES do heads[i] = newHead(parent, height) end
+  return heads
+end
+
+local function fillHead(h, key, e)
+  h.key, h.cat = key, e.header
+  h.label:SetText((db.folded[key][e.header] and "+ " or "- ") .. L[e.header] .. GREY .. format("  (%d)", e.count) .. "|r")
+  h:Show()
+end
+
 -- Deals tab: Buy now | Sell now ---------------------------------------------------
 
 local COL_W = (W - 32 - 14) / 2
@@ -326,6 +358,7 @@ for i, kind in ipairs({ "buy", "sell" }) do
     d:SetScript("OnReceiveDrag", onDrop)
     col.cards[j] = d
   end
+  col.heads = newHeads(col, 20)
   columns[kind] = col
 end
 
@@ -413,6 +446,7 @@ for i = 1, ROWS do
   row:SetScript("OnLeave", GameTooltip_Hide)
   rows[i] = row
 end
+local heads = newHeads(goods, ROW_H)
 
 -- Flip tab: what to buy at Blackwater and resell at home ------------------------------
 
@@ -454,6 +488,7 @@ for i = 1, ROWS do
   row:SetScript("OnLeave", GameTooltip_Hide)
   flipRows[i] = row
 end
+local flipHeads = newHeads(flips, ROW_H)
 
 -- Footer ------------------------------------------------------------------------
 
@@ -747,6 +782,61 @@ local function emptyPanel(onFlip, tsm, n)
   return true
 end
 
+local function grouped(key, list) return Core.group(list, categoryOf, db.folded[key]) end
+
+-- Goods and Flip: the grouped list from the scroll offset, a category header taking a row's slot.
+local function fillTable(key, list, slots, slotHeads, anchor, fillOne)
+  local shown = grouped(key, list)
+  state.offset = max(0, min(state.offset, #shown - ROWS))
+  for _, h in ipairs(slotHeads) do h:Hide() end
+  local used = 0
+  for i, row in ipairs(slots) do
+    local e = shown[i + state.offset]
+    row:SetShown(e ~= nil and not e.header)
+    if e and e.header then
+      used = used + 1
+      slotHeads[used]:ClearAllPoints()
+      slotHeads[used]:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", 0, -(i - 1) * ROW_H)
+      fillHead(slotHeads[used], key, e)
+    elseif e then
+      fillOne(row, e)
+    end
+  end
+end
+
+-- Deals: a column's headers (20 px) and cards stacked from the scroll offset while they fit.
+local DEALS_BOTTOM = -(24 + DEALS * (DEAL_H + 6))
+local function fillColumn(col, key, shown)
+  for _, h in ipairs(col.heads) do h:Hide() end
+  for _, d in ipairs(col.cards) do d:Hide() end
+  local y, cards, used = -24, 0, 0
+  for i = state.offset + 1, #shown do
+    local e = shown[i]
+    local h = e.header and 20 or DEAL_H
+    if y - h < DEALS_BOTTOM or (not e.header and cards == DEALS) then break end
+    if e.header and not db.folded[key][e.header] and (y - 22 - DEAL_H < DEALS_BOTTOM or cards == DEALS) then break end   -- no header alone at the bottom
+    local frame
+    if e.header then
+      used = used + 1
+      frame = col.heads[used]
+      fillHead(frame, key, e)
+    else
+      cards = cards + 1
+      frame = col.cards[cards]
+      fillDeal(frame, e)
+      frame:Show()
+    end
+    frame:ClearAllPoints()
+    frame:SetPoint("TOPLEFT", 0, y)
+    y = y - h - (e.header and 2 or 6)
+  end
+end
+
+function ns.toggleFold(key, cat)
+  db.folded[key][cat] = not db.folded[key][cat] or nil
+  ns.render()
+end
+
 function ns.render()
   if not db or not f:IsShown() then return end
   local tsm, list, t, onDeals = state.tsm, state.list, state.sum, state.tab == "deals"
@@ -772,17 +862,13 @@ function ns.render()
 
   local buys, sells = deals("buy"), deals("sell")
   local showDeals = onDeals and n > 0
-  if onDeals then state.offset = max(0, min(state.offset, max(#buys, #sells) - DEALS)) end
+  local buyShown, sellShown = grouped("buy", buys), grouped("sell", sells)
+  if onDeals then state.offset = max(0, min(state.offset, max(#buyShown, #sellShown) - DEALS)) end
   for kind, col in pairs(columns) do
     col:SetShown(showDeals)
-    local shown = kind == "buy" and buys or sells
-    col.empty:SetShown(#shown == 0)
+    col.empty:SetShown(#(kind == "buy" and buys or sells) == 0)
     col.empty:SetText((not tsm and L.noPrices) or (kind == "buy" and L.noBuyText) or L.noSellText)
-    for j, d in ipairs(col.cards) do
-      local r = shown[j + state.offset]
-      d:SetShown(r ~= nil)
-      if r then fillDeal(d, r) end
-    end
+    fillColumn(col, kind, kind == "buy" and buyShown or sellShown)
   end
   if onFlip then
     strip:SetShown(state.flipReady)
@@ -796,23 +882,11 @@ function ns.render()
   end
 
   goods:SetShown(state.tab == "goods" and n > 0)
-  if state.tab == "goods" then
-    state.offset = max(0, min(state.offset, n - ROWS))
-    for i, row in ipairs(rows) do
-      local r = list[i + state.offset]
-      row:SetShown(r ~= nil)
-      if r then fillRow(row, r) end
-    end
-  end
+  if state.tab == "goods" then fillTable("goods", list, rows, heads, header, fillRow) end
 
   flips:SetShown(onFlip and #flip.list > 0)
   if onFlip then
-    state.offset = max(0, min(state.offset, #flip.list - ROWS))
-    for i, row in ipairs(flipRows) do
-      local r = flip.list[i + state.offset]
-      row:SetShown(r ~= nil)
-      if r then fillFlipRow(row, r) end
-    end
+    fillTable("flip", flip.list, flipRows, flipHeads, flipHeader, fillFlipRow)
     local p = Scan.running() and scanPct(state.scanning)
     tsmButton:Hide()
     hint:SetWidth(W - 32 - 180)
@@ -1260,6 +1334,7 @@ events:SetScript("OnEvent", function(_, event, arg)
     db.items = db.items or {}
     db.scans = db.scans or {}
     db.flipRules = db.flipRules or { sold = 1, pct = 10, gold = 10000 }
+    db.folded = db.folded or { goods = {}, buy = {}, sell = {}, flip = {} }   -- folded categories, per table
   elseif event == "GET_ITEM_INFO_RECEIVED" then
     ns.render()
   elseif event == "AUCTION_HOUSE_CLOSED" then
