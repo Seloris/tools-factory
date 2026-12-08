@@ -49,6 +49,10 @@ title:SetPoint("TOPLEFT", 12, -10)
 title:SetText(L.listTitle)
 local close = CreateFrame("Button", nil, w, "UIPanelCloseButton")
 close:SetPoint("TOPRIGHT", -2, -2)
+local depthButton = CreateFrame("Button", nil, w, "UIPanelButtonTemplate")
+depthButton:SetSize(130, 22)
+depthButton:SetPoint("TOPRIGHT", -32, -6)
+depthButton:SetText(L.readDepth)
 
 -- Top card: what is left to buy.
 local prog = CreateFrame("Frame", nil, w)
@@ -231,6 +235,22 @@ copyButton:SetScript("OnClick", function()
   copy.open(Core.tsmImport(ids, GROUP))   -- never nil: the button is disabled on an empty list
 end)
 
+-- Read price depth: the Blackwater depth of the lines still to buy, then each takes how many its flip now says to buy.
+depthButton:SetScript("OnClick", function()
+  local ids = {}
+  for _, line in ipairs(db.lines) do
+    if not Core.listDone(line) then ids[#ids + 1] = line.id end
+  end
+  depthButton:Disable()
+  ns.depthSearch(ids, function(flipList)
+    if flipList then
+      local sized, gone = Core.listResize(db.lines, flipList)
+      chat(format(L.depthDone, sized) .. (gone > 0 and format(L.depthGone, gone) or ""))
+    end
+    changed()
+  end)
+end)
+
 -- Mail -----------------------------------------------------------------------
 
 -- The listed items in the bags that can be mailed: { [id] = { { bag, slot, count }, ... } }.
@@ -395,6 +415,7 @@ function shop.render()
     end
   end
   copyButton:SetEnabled(n > 0)
+  depthButton:SetEnabled(#s.open > 0)
   clearBoughtButton:SetEnabled(#s.done > 0)
   clearAllButton:SetEnabled(n > 0)
   if not altBox:HasFocus() then altBox:SetText(db.alt or "") end
@@ -408,12 +429,12 @@ end
 
 function shop.toggle() w:SetShown(not w:IsShown()) end
 
--- A Flip line ticked joins the list with the quantity Flip suggests and its Blackwater price as the most to pay each;
+-- A Flip line ticked joins the list with the quantity Flip suggests and its dearest listing that pays as the most each;
 -- unticked, it leaves the list only while nothing of it is bought.
 function shop.tick(r, checked)
   if not (db and r) then return end
   if checked then
-    Core.listAdd(db.lines, r.id, r.n, r.buy)
+    Core.listAdd(db.lines, r.id, r.n, r.top)
     w:Show()
   else
     Core.listUntick(db.lines, r.id)

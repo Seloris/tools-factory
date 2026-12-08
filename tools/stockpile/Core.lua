@@ -249,9 +249,8 @@ end
 -- Flip ------------------------------------------------------------------------
 
 local FLIP_CAP, FLIP_DAYS, SCAN_OLD = 1.2, 3, 2 * 3600   -- target capped at avg sale +20%, buy ~3 days of sales, scan old after 2 h
--- shortcut: a scan reads the price depth of at most 150 items, a few minutes at the throttle, and keeps 20 levels each, more
--- than 3 days of sales reach; raise them if flips are missed.
-local DEPTH_MAX, DEPTH_LEVELS = 150, 20
+-- shortcut: a price depth keeps 20 levels, more than 3 days of sales reach; raise it if flips are missed.
+local DEPTH_LEVELS = 20
 
 -- Browse rows of a scan, folded per item: { [itemID] = { lowest buyout each, quantity listed } } and the item count; the
 -- price depth, when searched, joins as a third field (depthAdd).
@@ -273,7 +272,7 @@ function Core.fold(rows)
 end
 
 -- One listing of an item search folded into its price levels { { price each, quantity }, ... }, cheapest first, equal
--- prices merged; the full scan and the rescan record the depth through it.
+-- prices merged; the shopping list's depth search records it through it.
 function Core.depthAdd(levels, price, quantity)
   if not (price and price > 0 and quantity and quantity > 0) then return levels end
   for i, l in ipairs(levels) do
@@ -286,36 +285,6 @@ function Core.depthAdd(levels, price, quantity)
   end
   if #levels < DEPTH_LEVELS then levels[#levels + 1] = { price, quantity } end
   return levels
-end
-
--- The ids a scan of items searches the depth of: the tracked ones listed there, then at Blackwater (bw) the likely flips,
--- the biggest first: cheaper after the cut than the average sale cap and the faction house's lowest (home, when scanned,
--- leaves its unlisted items out), whatever the rules, so a rule changed later needs no new scan.
-function Core.depthWanted(items, bw, home, tracked, stats)
-  local out, seen, likely = {}, {}, {}
-  for _, id in ipairs(tracked) do
-    if items[id] and not seen[id] then out[#out + 1], seen[id] = id, true end
-  end
-  if bw then
-    for id, b in pairs(items) do
-      local avg, sold = stats(id)
-      if avg and sold and not seen[id] and (not home or home[id]) then
-        local target = floor(avg * FLIP_CAP)
-        if home then target = min(target, home[id][1]) end
-        local each = target * CUT - b[1]
-        if each > 0 then likely[#likely + 1] = { id = id, v = each * min(b[2], max(1, floor(sold * FLIP_DAYS))) } end
-      end
-    end
-  end
-  table.sort(likely, function(a, b)
-    if a.v ~= b.v then return a.v > b.v end
-    return a.id < b.id
-  end)
-  for _, l in ipairs(likely) do
-    if #out >= DEPTH_MAX then break end
-    out[#out + 1] = l.id
-  end
-  return out
 end
 
 -- A rescan's items, in id order: those of the house's last scan.
@@ -423,7 +392,9 @@ function Core.flips(bw, home, rules, stats)
             n, cost, used, top = n + q, cost + q * p, used + 1, p
           end
           local total = n * target * CUT - cost
-          if n == 0 or total < rules.gold then
+          -- no depth read: the gold rule weighs what the listings could reach, so the flip shows and can be ticked
+          local gate = b[3] and total or (target * CUT - buy) * min(listed, days)
+          if n == 0 or gate < rules.gold then
             t.low = t.low + 1
           else
             t.list[#t.list + 1] = { id = id, buy = buy, top = top, listed = listed, home = h[1], homeListed = h[2],
@@ -498,6 +469,22 @@ function Core.listSetQty(line, text)
   if not n or n < 1 then return false end
   line.n = n
   return true
+end
+
+-- After the shopping list's price depth search: each line still to buy whose item now has its depth and is still a flip
+-- takes the flip's quantity on top of what it has bought, and the dearest listing that pays as the most each; a line whose
+-- item no longer pays keeps its own, as does one whose search read nothing (blind). Returns lines sized, lines gone.
+function Core.listResize(lines, flips)
+  local byId, sized, gone = {}, 0, 0
+  for _, r in ipairs(flips) do byId[r.id] = r end
+  for _, line in ipairs(lines) do
+    if not Core.listDone(line) then
+      local r = byId[line.id]
+      if not r then gone = gone + 1
+      elseif not r.blind then line.n, line.max, sized = line.bought + r.n, r.top, sized + 1 end
+    end
+  end
+  return sized, gone
 end
 
 function Core.listMarkBought(line) line.bought = max(line.bought, line.n) end

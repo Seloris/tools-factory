@@ -306,6 +306,11 @@ eq(#C.flips({}, home, rules, statsOf).list, 0, "no Blackwater scan: no flip")
 eq(minimal.list[1].single, false, "no depth scanned: one at the lowest, no single price marker")
 eq(minimal.list[1].blind, true, "no depth scanned: marked")
 eq(fl.list[1].blind, false, "depth scanned: not marked")
+local blindGate = C.flips({ [7] = { 500, 100 } }, { [7] = { 1100, 1 } }, { sold = 0, pct = 0, gold = G }, function() return 1100, 10 end)
+eq(#blindGate.list, 1, "no depth: the gold rule weighs min(listed, 3 days), so a flip under 1g each still shows")
+eq(blindGate.list[1].n, 1, "no depth: still one to buy at the lowest")
+eq(#C.flips({ [7] = { 500, 10 } }, { [7] = { 1100, 1 } }, { sold = 0, pct = 0, gold = G }, function() return 1100, 10 end).list, 0,
+  "no depth: 10 listed at 5s 45c each stay under 1g")
 
 -- Flips over the price depth: Icecap, 1 at 8s 37c, then 73 at 22s 69c, over the 17s 98c target.
 local icecap = { [9] = { 837, 1195, { { 837, 1 }, { 2269, 73 }, { 2369, 333 } } } }
@@ -362,18 +367,6 @@ eq(#lv, 20, "a 21st, dearer level is dropped")
 eq(lv[20][1], 20, "the full list keeps its cheapest levels")
 C.depthAdd(lv, 0.5, 1)
 eq(lv[1][1] .. "/" .. lv[20][1], "0.5/19", "a cheaper level pushes the dearest out")
-
--- The items a scan reads the depth of: tracked ones first, then at Blackwater the likely flips, biggest first.
-local scanned = { [1] = { 100, 5 }, [2] = { 500, 5 }, [3] = { 100, 1000 }, [4] = { 100, 5 } }
-local wantStats = { [1] = { 1000, 10 }, [2] = { 400, 10 }, [3] = { 1000, 1 } }
-local function wantOf(id) local s = wantStats[id]; if s then return s[1], s[2] end end
-local function joined(t) local o = {}; for i, x in ipairs(t) do o[i] = string.format("%d", x) end; return table.concat(o, " ") end
-eq(joined(C.depthWanted(scanned, true, nil, { 4, 9 }, wantOf)), "4 1 3", "tracked, then flips under the cap, biggest first")
-eq(joined(C.depthWanted(scanned, true, { [1] = { 150, 1 } }, { 4 }, wantOf)), "4 1", "faction house scanned: its price caps, unlisted items out")
-eq(joined(C.depthWanted(scanned, false, nil, { 4, 1 }, wantOf)), "4 1", "faction house scan: tracked items only")
-local many = {}
-for i = 1, 200 do many[i] = { 100, 5 } end
-eq(#C.depthWanted(many, true, nil, {}, function() return 1000, 10 end), 150, "at most 150 depth searches a scan")
 
 -- Categories: from the item class and subclass; not loaded yet (nil) goes to Misc.
 eq(C.category(7, 9), "plants", "trade goods, herb")
@@ -601,5 +594,22 @@ eq(fresh[30], nil, "another item's row is not this one")
 eq(fresh[31], nil, "a row outside the batch is not taken")
 eq(fresh[5][1], 1, "an earlier batch's item stays")
 eq(C.rescanMerge(fresh, { 40 }, {}), 0, "empty answer: none listed")
+
+-- After the shopping list's price depth search: lines still to buy take the flip's quantity and dearest price that pays.
+local sized = { C.listAdd({}, 1, 1, 100), C.listAdd({}, 2, 4, 100), C.listAdd({}, 3, 4, 100), C.listAdd({}, 4, 3, 100),
+  C.listAdd({}, 5, 20, 100) }
+sized[2].bought = 1
+sized[4].bought = 3
+local a, b = C.listResize(sized, { { id = 1, n = 12, top = 150 }, { id = 2, n = 5, top = 120 }, { id = 4, n = 9, top = 1 },
+  { id = 5, n = 1, top = 90, blind = true } })
+eq(a, 2, "two lines sized")
+eq(b, 1, "one no longer pays")
+eq(sized[1].n, 12, "quantity from the depth")
+eq(sized[1].max, 150, "most each: the dearest listing that pays")
+eq(sized[2].n, 6, "partly bought: the flip's quantity on top of what is bought")
+eq(sized[3].n, 4, "no longer a flip: keeps its quantity")
+eq(sized[3].max, 100, "no longer a flip: keeps its max")
+eq(sized[4].n, 3, "a bought line is left as it is")
+eq(sized[5].n, 20, "no depth read (search timed out): the typed quantity stays")
 
 print(string.format("%d core assertions passed", count))

@@ -1136,14 +1136,9 @@ local function scanHouse(ids)
   if not house or Scan.running() then return end
   state.scanning, state.scanned, state.depthOf, state.rescanTotal = house, 0, nil, ids and #ids
   local handlers = {
-    onProgress = function(n, done, total)
-      state.scanned, state.depthDone, state.depthOf = n, done, total
+    onProgress = function(n)
+      state.scanned = n
       ns.render()
-    end,
-    depthIds = function(items)
-      local tracked, home = {}, scans()[UnitFactionGroup("player")]
-      for i, e in ipairs(db.items) do tracked[i] = e.id end
-      return Core.depthWanted(items, house == BLACKWATER, home and home.items, tracked, saleStats)
     end,
     onDone = function(items, n)
       scans()[house] = { time = time(), count = n, items = items }
@@ -1167,6 +1162,37 @@ function ns.rescan()
   if Scan.rescanning() then return Scan.stop(L.stopByYou) end
   local last = state.house and scans()[state.house]
   if last then scanHouse(Core.rescanIds(last.items)) end
+end
+
+-- The shopping list's price depth search, at the Blackwater auction house: the depth of its ids listed in Blackwater's last
+-- scan, written into that scan, so flips count only the listings that pay; onEnd(flip list) once read, else onEnd().
+function ns.depthSearch(ids, onEnd)
+  local bw, wanted = scans()[BLACKWATER], {}
+  if state.house ~= BLACKWATER then chat(L.openBw); return onEnd() end
+  if Scan.running() then chat(L.depthBusy); return onEnd() end
+  for _, id in ipairs(ids) do
+    if bw and bw.items[id] then wanted[#wanted + 1] = id end
+  end
+  if #wanted == 0 then chat(L.depthNone); return onEnd() end
+  state.scanning, state.scanned, state.depthDone, state.depthOf, state.rescanTotal = BLACKWATER, 0, 0, #wanted, nil
+  Scan.depth(bw.items, wanted, {
+    onProgress = function(_, done, total)
+      state.depthDone, state.depthOf = done, total
+      ns.render()
+    end,
+    onDone = function()
+      computeFlips()   -- not refresh(): the main window may be closed while the list is open
+      ns.render()
+      onEnd(state.flip.list)
+    end,
+    onStop = function(reason)
+      chat(format(L.depthStopped, reason))
+      computeFlips()
+      ns.render()
+      onEnd()
+    end,
+  })
+  ns.render()
 end
 
 -- Actions --------------------------------------------------------------------
@@ -1263,8 +1289,8 @@ end
 
 local function line(k, v) GameTooltip:AddDoubleLine(k, v, 0.66, 0.66, 0.66, 1, 1, 1) end
 
--- Under every row's tooltip: TSM's own figures, then each house's last scan of the item, its cheapest price levels (else
--- its lowest buyout and quantity listed) and the scan's age.
+-- Under every row's tooltip: TSM's own figures, then each house's last scan of the item, Blackwater's cheapest price
+-- levels (else, and at the faction house, its lowest buyout and quantity listed) and the scan's age.
 local DEPTH_SHOWN = 4
 local function addDetail(id)
   for _, fig in ipairs(Tsm.figures(id)) do
@@ -1277,7 +1303,7 @@ local function addDetail(id)
     local it = scan and scan.items[id]
     if it then
       local parts = {}
-      for i, l in ipairs(it[3] or { { it[1], it[2] } }) do
+      for i, l in ipairs(house == BLACKWATER and it[3] or { { it[1], it[2] } }) do   -- a faction scan's old depth ignored
         if i > DEPTH_SHOWN then break end
         parts[i] = money(l[1]) .. format(" × %d", l[2])
       end

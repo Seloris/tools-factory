@@ -1,8 +1,8 @@
 local _, ns = ...
 
 -- Scans the open auction house as Auctionator's summary scan does on this client: an empty browse query, read page by
--- page, gives every item's lowest buyout and quantity listed; then one item search each, for the items the caller names,
--- gives their price depth. C_AuctionHouse.ReplicateItems exists too, but allows one scan per 15 minutes and can disconnect.
+-- page, gives every item's lowest buyout and quantity listed. Apart, one item search each, for the ids the shopping list
+-- names, gives their price depth. C_AuctionHouse.ReplicateItems exists too, but allows one scan per 15 minutes and can disconnect.
 local Scan = {}
 ns.Scan = Scan
 
@@ -76,21 +76,14 @@ function nextDepth()
     DEPTH_TIMEOUT)
 end
 
--- Once the items are read, by a whole scan or a rescan: the depth of the ids the caller names.
-local function startDepth()
-  local ok, wanted = pcall(run.depthIds, run.items)
-  run.token, run.wanted, run.done = nil, ok and wanted or {}, 0
-  nextDepth()
-end
 
--- Rescan: the ids of the house's last scan searched BATCH at a time, one item key each; once every id is searched, the
--- depth phase.
+-- Rescan: the ids of the house's last scan searched BATCH at a time, one item key each, until every id is searched.
 -- shortcut: the search is on the base item key, so a gear item listed only as variants drops out; search each variant's
 -- key if it ever matters.
 local BATCH = 100
 local function nextBatch()
   local first = run.done + 1
-  if not run.ids[first] then return startDepth() end
+  if not run.ids[first] then local r = run; stop(); return r.onDone(r.items, r.count) end
   local keys = {}
   run.batch = {}
   for i = first, math.min(first + BATCH - 1, #run.ids) do
@@ -138,7 +131,7 @@ local function onResults()
     return nextBatch()
   end
   run.items, run.count = ns.Core.fold(all)
-  if C_AuctionHouse.HasFullBrowseResults() then return startDepth() end
+  if C_AuctionHouse.HasFullBrowseResults() then local r = run; stop(); return r.onDone(r.items, r.count) end
   run.onProgress(run.count)
   send(more)
 end
@@ -168,8 +161,7 @@ hooksecurefunc(C_AuctionHouse, "SearchForItemKeys", onOtherQuery)
 hooksecurefunc(C_AuctionHouse, "SendSearchQuery", onOtherQuery)
 
 local function begin(handlers)
-  run = { seen = 0, count = 0, onProgress = handlers.onProgress, onDone = handlers.onDone, onStop = handlers.onStop,
-    depthIds = handlers.depthIds }
+  run = { seen = 0, count = 0, onProgress = handlers.onProgress, onDone = handlers.onDone, onStop = handlers.onStop }
   for _, event in ipairs({ "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED", "AUCTION_HOUSE_BROWSE_RESULTS_ADDED",
     "AUCTION_HOUSE_BROWSE_FAILURE", "AUCTION_HOUSE_THROTTLED_SYSTEM_READY", "AUCTION_HOUSE_CLOSED",
     "COMMODITY_SEARCH_RESULTS_UPDATED", "ITEM_SEARCH_RESULTS_UPDATED" }) do
@@ -177,21 +169,30 @@ local function begin(handlers)
   end
 end
 
--- handlers: onProgress(count, depth searched, depth wanted), depthIds(items) the ids to search the depth of, onDone(items,
--- count) once the whole house is read, onStop(reason) when it is not.
+-- handlers: onProgress(count), onDone(items, count) once the whole house is read, onStop(reason) when it is not.
 function Scan.start(handlers)
   if run then return end
   begin(handlers)
   send(function() C_AuctionHouse.SendBrowseQuery(QUERY) end)
 end
 
--- The same handlers, onProgress(items searched) during the batches; onDone gets the items still listed, with their depth,
--- in a fresh table, so a rescan that does not finish leaves the last scan untouched.
+-- The same handlers, onProgress(items searched) during the batches; onDone gets the items still listed in a fresh table,
+-- so a rescan that does not finish leaves the last scan untouched.
 function Scan.rescan(ids, handlers)
   if run then return end
   begin(handlers)
   run.ids, run.done, run.items = ids, 0, {}
   nextBatch()
+end
+
+-- The price depth of ids, written into items (a scan's, in place: a search stopped midway keeps the depths read);
+-- handlers: onProgress(0, searched, wanted), onDone(), onStop(reason).
+function Scan.depth(items, ids, handlers)
+  if run then return end
+  begin(handlers)
+  run.items = items
+  run.token, run.wanted, run.done = nil, ids, 0
+  nextDepth()
 end
 
 Scan.stop = stop
