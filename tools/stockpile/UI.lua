@@ -64,6 +64,60 @@ local function fill(parent, layer, r, g, b, a)
   return t
 end
 
+-- Copy to TSM: a box holding an import string, selected for Ctrl+C (an addon cannot write the clipboard); typing cannot
+-- change it; Escape, Enter and the close button call d.onClose; a click beside the box gives it its focus back.
+local function newCopyDialog(parent, width, title, hint)
+  local d = CreateFrame("Frame", nil, parent, "BackdropTemplate")
+  d:SetSize(width, 104)
+  d:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8x8", edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = 1 })
+  d:SetBackdropColor(0.04, 0.04, 0.047, 0.97)
+  d:SetBackdropBorderColor(0.35, 0.29, 0.125, 1)
+  d:EnableMouse(true)
+  local head = text(d, "GameFontHighlightLarge")
+  head:SetPoint("TOPLEFT", 16, -14)
+  head:SetText(title)
+  local x = CreateFrame("Button", nil, d, "UIPanelCloseButton")
+  x:SetPoint("TOPRIGHT", -4, -4)
+  local box = CreateFrame("EditBox", nil, d, "InputBoxTemplate")
+  box:SetSize(width - 38, 20)
+  box:SetPoint("TOPLEFT", 22, -42)
+  box:SetAutoFocus(false)
+  local help = text(d, "GameFontHighlightSmall")
+  help:SetPoint("TOPLEFT", 16, -70)
+  help:SetWidth(width - 32)
+  help:SetWordWrap(true)
+  help:SetText(hint)
+  d.box = box
+  d.onClose = function()
+    box:ClearFocus()
+    d:Hide()
+  end
+  function d.open(s)   -- its parent shown first, or the box cannot take the focus
+    box.value = s
+    box:SetText(s)
+    d:Show()
+    box:SetFocus()
+    box:HighlightText()
+  end
+  box:SetScript("OnTextChanged", function(self, userInput)
+    if userInput then
+      self:SetText(self.value)
+      self:HighlightText()
+    end
+  end)
+  box:SetScript("OnEditFocusGained", function(self) self:HighlightText() end)
+  box:SetScript("OnMouseUp", box.HighlightText)
+  box:SetScript("OnEscapePressed", function() d.onClose() end)
+  box:SetScript("OnEnterPressed", function() d.onClose() end)
+  x:SetScript("OnClick", function() d.onClose() end)
+  d:SetScript("OnMouseDown", function() box:SetFocus() end)
+  d:Hide()
+  return d
+end
+
+-- for the shopping list window (Shopping.lua)
+ns.ui = { text = text, fill = fill, itemLabel = itemLabel, chat = chat, newCopyDialog = newCopyDialog }
+
 -- Band gauge: buy zone (green), sell zone (gold), price now (white tick), market value (thin blue line).
 local function newGauge(parent, w, h)
   local g = CreateFrame("Frame", nil, parent)
@@ -482,6 +536,9 @@ for key, label in pairs(FHEAD) do
   flipHeaderCells[key]:SetText(label:upper())
 end
 layout(flipHeader, flipHeaderCells, FCOLS)
+-- The item column also holds the shopping list's checkbox, before the icon.
+local function shiftItem(cell) cell:SetPoint("LEFT", cell:GetParent(), "LEFT", 52, 0); cell:SetWidth(230 - 58) end
+shiftItem(flipHeaderCells.item)
 
 local flipRows = {}
 for i = 1, ROWS do
@@ -494,10 +551,15 @@ for i = 1, ROWS do
   bar:SetPoint("LEFT")
   row.icon = row:CreateTexture(nil, "ARTWORK")
   row.icon:SetSize(18, 18)
-  row.icon:SetPoint("LEFT", 8, 0)
+  row.icon:SetPoint("LEFT", 30, 0)
+  row.check = CreateFrame("CheckButton", nil, row, "UICheckButtonTemplate")
+  row.check:SetSize(22, 22)
+  row.check:SetPoint("LEFT", 6, 0)
+  row.check:SetScript("OnClick", function(self) ns.shop.tick(row.r, self:GetChecked()) end)
   row.cells = {}
   for key in pairs(FHEAD) do row.cells[key] = text(row, "GameFontHighlight") end
   layout(row, row.cells, FCOLS)
+  shiftItem(row.cells.item)
   row:SetScript("OnClick", function(self) ns.flipClick(self.r) end)
   row:SetScript("OnEnter", function(self) ns.flipTip(self, self.r) end)
   row:SetScript("OnLeave", GameTooltip_Hide)
@@ -533,6 +595,11 @@ rescanButton:SetScript("OnEnter", function(self)
 end)
 rescanButton:SetScript("OnLeave", GameTooltip_Hide)
 rescanButton:Hide()
+
+local listButton = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")   -- Flip: opens or closes the shopping list
+listButton:SetSize(156, 24)
+listButton:SetPoint("RIGHT", rescanButton, "LEFT", -8, 0)
+listButton:SetScript("OnClick", function() ns.shop.toggle() end)
 
 -- Data -----------------------------------------------------------------------
 
@@ -778,6 +845,7 @@ local function fillFlipRow(row, r)
   local c = row.cells
   row.r = r
   row.icon:SetTexture(C_Item.GetItemIconByID(r.id))
+  row.check:SetChecked(ns.shop.has(r.id))
   c.item:SetText(itemLabel(r.id))
   c.bw:SetText(money(r.buy) .. format(L.listedQty, r.n))
   c.target:SetText(money(r.target) .. (r.capped and L.capTag or ""))
@@ -927,11 +995,13 @@ function ns.render()
     local p = Scan.running() and scanPct(state.scanning)
     local last, rescanning = state.house and scans()[state.house], Scan.rescanning()
     tsmButton:Hide()
+    listButton:Show()
+    listButton:SetText(format(L.listButton, ns.shop.count()))
     rescanButton:Show()
     rescanButton:SetEnabled(rescanning or (last ~= nil and not Scan.running()))
     rescanButton:SetText(rescanning and L.rescanStop or L.rescan)
     rescanButton.tip = (state.house and not last) and L.rescanNone or L.rescanTip
-    hint:SetWidth(W - 32 - 344)
+    hint:SetWidth(W - 32 - 508)   -- three buttons on the Flip footer
     hint:SetText(state.flipReady and L.hintFlip or L.hintScan)
     checkButton:SetEnabled(state.house ~= nil and not Scan.running())
     checkButton:SetText((rescanning and not state.depthOf and format(L.rescanningButton, Core.thousands(state.scanned or 0),
@@ -944,6 +1014,7 @@ function ns.render()
   hint:SetText((n == 0 and L.hintFirst) or (not tsm and L.hintNoTsm) or (onDeals and L.hintDeals) or L.hintGoods)
   checkButton:SetEnabled(tsm and n > 0)
   checkButton:SetText(tsm and L.checkPrices or L.tsmNeeded)
+  listButton:Hide()
   rescanButton:Hide()
   tsmButton:Show()
   tsmButton:SetEnabled(n > 0)
@@ -1244,26 +1315,8 @@ local cancelButton = dlgButton(L.cancel, 110)
 cancelButton:SetPoint("RIGHT", saveButton, "LEFT", -8, 0)
 
 -- Copy to TSM: the TSM group import string, selected for Ctrl+C, over the window like the editor.
-local copyDlg = CreateFrame("Frame", nil, veil, "BackdropTemplate")
-copyDlg:SetSize(500, 104)
+local copyDlg = newCopyDialog(veil, 500, L.copyTsmTitle, L.copyTsmHint)
 copyDlg:SetPoint("TOP", 0, -56)
-copyDlg:SetBackdrop(dlg:GetBackdrop())
-copyDlg:SetBackdropColor(0.04, 0.04, 0.047, 0.97)
-copyDlg:SetBackdropBorderColor(0.35, 0.29, 0.125, 1)
-local copyTitle = text(copyDlg, "GameFontHighlightLarge")
-copyTitle:SetPoint("TOPLEFT", 16, -14)
-copyTitle:SetText(L.copyTsmTitle)
-local copyClose = CreateFrame("Button", nil, copyDlg, "UIPanelCloseButton")
-copyClose:SetPoint("TOPRIGHT", -4, -4)
-local copyBox = CreateFrame("EditBox", nil, copyDlg, "InputBoxTemplate")
-copyBox:SetSize(462, 20)
-copyBox:SetPoint("TOPLEFT", 22, -42)
-copyBox:SetAutoFocus(false)
-local copyHint = text(copyDlg, "GameFontHighlightSmall")
-copyHint:SetPoint("TOPLEFT", 16, -72)
-copyHint:SetWidth(468)
-copyHint:SetText(L.copyTsmHint)
-copyDlg:Hide()
 
 local editing   -- the row whose bands are open
 
@@ -1304,7 +1357,7 @@ end
 
 local function closeEditor()
   for _, box in ipairs(fields) do box:ClearFocus() end
-  copyBox:ClearFocus()
+  copyDlg.box:ClearFocus()
   editing = nil
   veil:Hide()
 end
@@ -1360,28 +1413,13 @@ dlgClose:SetScript("OnClick", closeEditor)
 local function openCopy()
   local ids = {}
   for i, e in ipairs(db.items) do ids[i] = e.id end
-  local s = Core.tsmImport(ids)   -- never nil: the button is disabled with nothing tracked
-  copyBox.value = s
-  copyBox:SetText(s)
   dlg:Hide()
-  copyDlg:Show()
   veil:Show()
-  copyBox:SetFocus()
-  copyBox:HighlightText()
+  copyDlg.open(Core.tsmImport(ids))   -- never nil: the button is disabled with nothing tracked
 end
-copyBox:SetScript("OnTextChanged", function(self, userInput)
-  if userInput then
-    self:SetText(self.value)
-    self:HighlightText()
-  end
-end)
-copyBox:SetScript("OnEditFocusGained", function(self) self:HighlightText() end)
-copyBox:SetScript("OnMouseUp", copyBox.HighlightText)
 -- A click beside the box gives it its focus back, so Escape still closes it.
-veil:SetScript("OnMouseDown", function() if copyDlg:IsShown() then copyBox:SetFocus() end end)
-copyBox:SetScript("OnEscapePressed", closeEditor)
-copyBox:SetScript("OnEnterPressed", closeEditor)
-copyClose:SetScript("OnClick", closeEditor)
+veil:SetScript("OnMouseDown", function() if copyDlg:IsShown() then copyDlg.box:SetFocus() end end)
+copyDlg.onClose = closeEditor
 tsmButton:SetScript("OnClick", openCopy)
 
 function ns.clickRow(r, button)
@@ -1466,4 +1504,7 @@ events:SetScript("OnEvent", function(_, event, arg)
 end)
 
 SLASH_SELOSTOCKPILE1 = "/stockpile"
-SlashCmdList.SELOSTOCKPILE = function() f:SetShown(not f:IsShown()) end
+SlashCmdList.SELOSTOCKPILE = function(msg)
+  if strtrim(msg or ""):lower() == "list" then return ns.shop.toggle() end
+  f:SetShown(not f:IsShown())
+end

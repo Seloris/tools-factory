@@ -389,6 +389,105 @@ eq(#C.group({}, catOf, {}), 0, "nothing tracked: no header")
 eq(C.tsmImport({}), nil, "nothing tracked: no import string")
 eq(C.tsmImport({ 2589 }), "group:Selo Stockpile,i:2589", "one item")
 eq(C.tsmImport({ 36908, 2589, 52183 }), "group:Selo Stockpile,i:36908,i:2589,i:52183", "several items")
+eq(C.tsmImport({ 13468, 12363 }, "Selo Shopping"), "group:Selo Shopping,i:13468,i:12363", "another group")
+
+-- Shopping list: ticked flips, bought quantities counted from purchases.
+local lines = {}
+local lotus = C.listAdd(lines, 13468, 6, 124000)
+eq(#lines, 1, "add a line")
+eq(lotus.bought, 0, "nothing bought yet")
+eq(C.listAdd(lines, 13468, 9, 1), lotus, "adding again returns the line")
+eq(#lines, 1, "no duplicate line")
+eq(lotus.n .. "/" .. lotus.max, "6/124000", "re-adding keeps quantity and max")
+C.listAdd(lines, 12363, 6, 97500)
+C.listAdd(lines, 13444, 40, 8200)
+eq(C.listUntick(lines, 13444), true, "untick with nothing bought removes")
+eq(C.listFind(lines, 13444), nil, "untick: line gone")
+eq(C.listUntick(lines, 99), false, "untick an item not listed")
+
+eq(C.listBuy(lines, 99, 3, 100), nil, "a purchase of an item not listed is ignored")
+local crystal = C.listFind(lines, 12363)
+C.listBuy(lines, 12363, 2, 19500)
+eq(crystal.bought, 2, "partial purchase")
+eq(C.listDone(crystal), false, "partial: not done")
+eq(C.listUntick(lines, 12363), false, "untick with something bought keeps the line")
+eq(C.listFind(lines, 12363), crystal, "untick: line kept")
+C.listBuy(lines, 12363, 4, 39000)
+eq(C.listDone(crystal), true, "exact: done")
+C.listBuy(lines, 12363, 2)
+eq(crystal.bought, 8, "over target still counts")
+eq(crystal.spent, 58500, "spent sums the prices paid, a missing price counts 0")
+
+eq(C.listSetQty(lotus, "abc"), false, "quantity: text refused")
+eq(C.listSetQty(lotus, "0"), false, "quantity: zero refused")
+eq(C.listSetQty(lotus, "-2"), false, "quantity: negative refused")
+eq(C.listSetQty(lotus, "2.5"), false, "quantity: fraction refused")
+eq(lotus.n, 6, "refused quantity keeps the old one")
+C.listBuy(lines, 13468, 3, 37200)
+eq(C.listSetQty(lotus, " 3 "), true, "quantity: whole number")
+eq(C.listDone(lotus), true, "quantity lowered to bought: done")
+eq(C.listSetQty(lotus, "6"), true, "quantity raised")
+eq(C.listDone(lotus), false, "quantity raised over bought: open again")
+
+local s = C.listSummary(lines)
+eq(#s.open .. "/" .. #s.done, "1/1", "summary: one open, one done")
+eq(s.open[1], lotus, "open line")
+eq(s.left, 3, "summary: left to buy")
+eq(s.maxLeft, 3 * 124000, "summary: most to pay for what is left")
+eq(s.spent, 58500 + 37200, "summary: spent")
+eq(s.items, 12, "summary: quantities to buy")
+eq(s.bought, 11, "summary: bought, over target included")
+eq(s.got, 9, "summary: bought up to each quantity, for the share bought")
+local none = C.listSummary({})
+eq(#none.open + #none.done + none.items + none.left + none.maxLeft + none.spent + none.got, 0, "summary of an empty list")
+
+C.listMarkBought(lotus)
+eq(lotus.bought, 6, "mark as bought sets bought to the quantity")
+C.listMarkBought(crystal)
+eq(crystal.bought, 8, "mark as bought never lowers an over-target count")
+C.listAdd(lines, 13444, 20, 8200)
+C.listClearBought(lines)
+eq(#lines, 1, "clear bought keeps the open lines")
+eq(lines[1].id, 13444, "clear bought: the open line stays")
+C.listRemove(lines, 13444)
+eq(#lines, 0, "remove a line")
+C.listRemove(lines, 13444)
+eq(#lines, 0, "remove an item not listed")
+
+-- Mail plan: owed = bought - sent, from the bags, whole stacks first in bag order, the rest split, 12 a mail.
+local mail = { C.listAdd({}, 1, 6, 1), C.listAdd({}, 2, 6, 1), C.listAdd({}, 3, 6, 1) }
+mail[1].bought, mail[2].bought, mail[3].bought = 6, 7, 0
+local bags = { [1] = { { 0, 1, 4 }, { 0, 2, 20 } }, [2] = { { 1, 1, 7 } }, [3] = { { 1, 2, 5 } } }
+local plan = C.mailPlan(mail, bags, 12)
+eq(#plan.list, 3, "mail: three attachments")
+eq(plan.mails, 1, "mail: one mail")
+local a, b, c = plan.list[1], plan.list[2], plan.list[3]
+eq(a.id .. ":" .. a.count .. ":" .. tostring(a.split), "1:4:false", "mail: a whole stack first")
+eq(b.id .. ":" .. b.count .. ":" .. tostring(b.split) .. ":" .. b.slot, "1:2:true:2", "mail: the rest split from the next stack")
+eq(c.id .. ":" .. c.count .. ":" .. tostring(c.split), "2:7:false", "mail: over target sends what was bought")
+local fit = C.mailPlan({ mail[1] }, { [1] = { { 0, 1, 20 }, { 0, 2, 6 } } }, 12)
+eq(#fit.list .. ":" .. fit.list[1].slot .. ":" .. tostring(fit.list[1].split), "1:2:false", "mail: a stack that fits beats a split")
+mail[1].sent = 6
+eq(#C.mailPlan(mail, bags, 12).list, 1, "mail: what was sent is not sent again")
+mail[1].sent = 4
+local short = C.mailPlan(mail, { [1] = { { 0, 1, 1 } } }, 12)
+eq(#short.list .. ":" .. short.list[1].count .. ":" .. short.owed, "1:1:9", "mail: capped by the bags, owed counts all")
+mail[2].sent = 7
+eq(#C.mailPlan(mail, bags, 12).list .. ":" .. C.mailPlan(mail, bags, 12).owed, "1:2", "mail: owed left")
+mail[1].sent, mail[2].sent = 6, 7
+eq(C.mailPlan(mail, bags, 12).owed, 0, "mail: nothing owed")
+local many = { C.listAdd({}, 5, 30, 1) }
+many[1].bought = 30
+local ones = {}
+for i = 1, 30 do ones[i] = { 0, i, 1 } end
+local big = C.mailPlan(many, { [5] = ones }, 12)
+eq(#big.list .. ":" .. big.mails, "12:3", "mail: 12 attachments a mail, one click per mail")
+many[1].bought = 12
+local twelve = C.mailPlan(many, { [5] = ones }, 12)
+eq(#twelve.list .. ":" .. twelve.mails, "12:1", "mail: exactly 12 attachments, one mail")
+many[1].bought = 13
+local thirteen = C.mailPlan(many, { [5] = ones }, 12)
+eq(#thirteen.list .. ":" .. thirteen.mails, "12:2", "mail: 13 attachments, two mails")
 
 -- Sell quantity: typed, capped by the bags, kept while the suggestion stands.
 eq(C.sellQty("3", 5), 3, "quantity typed")

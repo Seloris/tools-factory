@@ -15,14 +15,14 @@ One folder that WoW loads as is, under the name of its `.toc`, `SeloStockpile` (
 
 - `SeloStockpile.toc`: the manifest (`## Interface`, `## Title: Selo: Stockpile`, `## Group: Selo` and `## Dependencies: Selo` (nested under the `selo` addon's line of the addon list, and loaded only when it is enabled), `## OptionalDeps: TradeSkillMaster`, `## SavedVariables: StockpileDB`, then the Lua files in load order). The SavedVariables global keeps its former name on purpose: the settings file carried over from `Stockpile.lua` assigns `StockpileDB`; renaming the global would lose them.
 - `core`: `Locale.lua` (the strings, `ns.L`), `Core.lua` (pure logic: money, prices typed in the editor, signals, rows, order and summary; no frame, no WoW API), `Tsm.lua` (counts and prices read through `TSM_API`), `Scan.lua` (the Flip tab's auction house scan: a summary browse query read page by page through `C_AuctionHouse`, then one item search per item whose price depth is wanted, and which house is open).
-- `ui`: `UI.lua`: the window, its actions (post, auction house search, track and untrack), the events, the `/stockpile` slash command; it calls `core` only.
+- `ui`: `UI.lua`: the window, its actions (post, auction house search, track and untrack), the events, the `/stockpile` slash command; it calls `core` only. `Shopping.lua`: the shopping list window (`ns.shop`, loaded after `UI.lua`, whose helpers it reads from `ns.ui`): the lines ticked on the Flip tab, the purchases read from the `C_AuctionHouse` calls, the mail to the alt.
 
 Dev tooling only, never copied into the game: `package.json`, `package-lock.json`, `check-syntax.mjs`, `test-core.mjs`, `tests/`, `node_modules/`.
 
 ## Conventions
 
 - Lua 5.1 as embedded by the WoW client: no `goto`, no `//`, no bitwise operators, no integer division; `unpack`, `select('#', ...)`, string methods as in 5.1. The WoW API (`CreateFrame`, `C_*` namespaces, events) is the platform: use it rather than reimplementing anything.
-- One addon namespace: each file starts with `local addonName, ns = ...` and shares through `ns`; no new global except the SavedVariables and the `SLASH_*` / `SlashCmdList` entries (and the named `SeloStockpileFrame`, for Escape to close it).
+- One addon namespace: each file starts with `local addonName, ns = ...` and shares through `ns`; no new global except the SavedVariables and the `SLASH_*` / `SlashCmdList` entries (and the named `SeloStockpileFrame` and `SeloStockpileListFrame`, for Escape to close them).
 - Event-driven: register events on a frame, never poll with `OnUpdate` when an event exists.
 - Never call a protected function, nor change protected frames, in combat (`InCombatLockdown()`).
 - UI strings in English (the person's choice for this tool), through one table in `ns.L`.
@@ -34,7 +34,7 @@ Dev tooling only, never copied into the game: `package.json`, `package-lock.json
 ## Testing
 
 - `build` parses every `.lua` file of this folder as Lua 5.1 (`luaparse`, a local npm dev dependency) and reports `file:line` for each syntax error. It does not run the code and does not check globals.
-- `test` runs `tests/core_test.lua` (plain asserts) on `Locale.lua` and `Core.lua` through `fengari`, a local npm dev dependency. fengari is Lua 5.3, not the client's 5.1: the 5.1 syntax stays gated by `build`, and `Core.lua` keeps to the common subset (Conventions). `Tsm.lua`, `Scan.lua` and `UI.lua` need the game and have no unit test.
+- `test` runs `tests/core_test.lua` (plain asserts) on `Locale.lua` and `Core.lua` through `fengari`, a local npm dev dependency. fengari is Lua 5.3, not the client's 5.1: the 5.1 syntax stays gated by `build`, and `Core.lua` keeps to the common subset (Conventions). `Tsm.lua`, `Scan.lua`, `UI.lua` and `Shopping.lua` need the game and have no unit test.
 - **No `lint`:** no `lua`, `luac`, `luacheck` nor `busted` on this machine (checked 2026-12-04). To add them later: Lua 5.1 with LuaRocks, `busted` and `luacheck --std lua51` plus the WoW globals.
 - The check of the window and its actions is manual, in game (Local run).
 

@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>stockpile — liste d'achats depuis l'onglet Flip (maquette)</title>
+<meta name="selo:mockup" content="validated">
+<style>
+/* No selo skin for a WoW addon: the platform is the skin. Look copied from the validated
+   2026-12-08-flip-tab mockup and UI.lua (dark translucent frame, gold title, red buttons). */
+:root {
+  --wow-gold: #ffd100; --wow-white: #ffffff; --wow-grey: #808080; --wow-dim: #a8a8a8;
+  --wow-green: #3fe03f; --wow-red: #ff4a4a; --wow-orange: #ffb400;
+  --coin-g: #ffd100; --coin-s: #c8c8d0; --coin-c: #e8954c;
+  --q-common: #ffffff; --q-uncommon: #1eff00; --q-rare: #0070dd;
+  --wow-bg: rgba(6, 6, 8, .88); --wow-card: rgba(255, 255, 255, .06);
+  --wow-font: "Friz Quadrata TT", "Friz Quadrata", Georgia, "Times New Roman", serif;
+  --wow-font-ui: "Arial Narrow", Arial, sans-serif;
+  --buy: #3fe03f; --buy-bg: rgba(63, 224, 63, .10); --sell: #ffd100; --sell-bg: rgba(255, 209, 0, .10);
+}
+* { box-sizing: border-box; }
+body { margin: 0; padding: 24px; background: #15151a; color: #ddd; font: 14px/1.4 system-ui, sans-serif; min-width: 1480px; }
+h1 { font-size: 18px; margin: 0 0 4px; }
+.intro { margin: 0 0 24px; color: #aaa; max-width: 1100px; }
+section.plate { margin: 0 0 36px; }
+section.plate > h2 { font-size: 14px; font-weight: 600; margin: 0 0 4px; color: #eee; }
+section.plate > p { margin: 0 0 10px; color: #999; font-size: 13px; max-width: 1100px; }
+.scene { padding: 24px; border-radius: 4px; display: inline-flex; gap: 20px; align-items: flex-start; position: relative;
+  background: radial-gradient(ellipse at 25% 30%, #4a3b26 0%, #2a2218 45%, #14110c 100%); }
+
+/* --- Window (as UI.lua) --- */
+.sp { width: 1036px; height: 600px; position: relative; display: flex; flex-direction: column; flex: none;
+  background: var(--wow-bg); border: 1px solid #3c3c3c; box-shadow: 0 0 0 1px #000, 0 6px 18px rgba(0,0,0,.75);
+  font: 12px/1.2 var(--wow-font); color: var(--wow-white); text-shadow: 1px 1px 0 #000; }
+.sp-head { height: 36px; display: flex; align-items: center; padding: 0 8px 0 16px; gap: 8px; }
+.sp-name { color: var(--wow-gold); font-size: 16px; }
+.sp-sub { color: #e8e8e8; font-size: 16px; }
+.sp-tabs { margin-left: auto; display: flex; gap: 8px; margin-right: 12px; }
+.sp-tab { width: 104px; height: 26px; display: flex; align-items: center; justify-content: center; color: var(--wow-dim);
+  background: rgba(255,255,255,.07); border: 1px solid #2c2c2c; }
+.sp-tab.on { color: var(--wow-white); background: rgba(255,255,255,.14); border-bottom: 2px solid var(--wow-gold); }
+.sp-tab .n { display: inline-block; min-width: 16px; margin-left: 6px; padding: 0 4px; border-radius: 8px; font-size: 10px; line-height: 14px; background: var(--wow-orange); color: #000; text-shadow: none; }
+.sp-close { width: 22px; height: 22px; border-radius: 3px; border: 1px solid #c79c3a; background: linear-gradient(#b8301e, #6e1208);
+  color: #f5e2b0; font: bold 14px/20px var(--wow-font-ui); text-align: center; flex: none; }
+
+.sp-cards { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; padding: 0 16px; }
+.sp-card { height: 66px; padding: 8px 12px; background: var(--wow-card); border-left: 2px solid #4a4a4a; }
+.sp-card.buy { border-left-color: var(--buy); background: var(--buy-bg); }
+.sp-card .lbl { font-size: 9.5px; letter-spacing: .4px; color: var(--wow-dim); text-transform: uppercase; }
+.sp-card .val { font-size: 17px; margin: 3px 0 2px; }
+.sp-card .val.buy { color: var(--buy); }
+.sp-card .note { font-size: 10px; color: var(--wow-dim); }
+.sp-card.side { border-left-color: #8ab4ff; background: rgba(138, 180, 255, .08); }
+.sp-card.side.bw { border-left-color: #c79c3a; background: rgba(199, 156, 58, .10); }
+.sp-card .val.side { font-size: 14px; margin: 4px 0 3px; }
+.sp-card.rules { padding-top: 6px; }
+.sp-card.rules .rl { display: flex; align-items: center; gap: 5px; font-size: 10.5px; color: #cfcfcf; margin-top: 3px; }
+.sp-card.rules .rl .k { color: var(--wow-dim); width: 78px; }
+
+table.sp-t { width: calc(100% - 32px); margin: 10px 16px 0; border-collapse: collapse; }
+.sp-t th { font: 9.5px var(--wow-font); letter-spacing: .4px; color: var(--wow-dim); text-transform: uppercase; text-align: right; padding: 6px 6px; font-weight: normal; }
+.sp-t th.l, .sp-t td.l { text-align: left; }
+.sp-t td { height: 26px; padding: 0 6px; text-align: right; white-space: nowrap; }
+.sp-t tr.row:hover td { background: rgba(255,255,255,.05); }
+.sp-t td.item { padding-left: 0; }
+.sp-t td.ck { width: 24px; padding: 0 2px 0 0; text-align: center; }
+.sp-t .bar { display: inline-block; width: 4px; height: 18px; vertical-align: middle; margin-right: 4px; }
+.sp-t tr.sig-flip .bar { background: var(--buy); }
+.sp-t td .sub { font-size: 10px; color: var(--wow-dim); margin-left: 4px; }
+.sp-t td .cap { font-size: 9.5px; color: var(--wow-orange); margin-left: 4px; }
+.ic { display: inline-block; width: 18px; height: 18px; vertical-align: middle; margin-right: 6px; border: 1px solid #000; box-shadow: inset 0 0 0 1px rgba(255,255,255,.18); flex: none; }
+.ic.herb { background: linear-gradient(135deg, #b7d6ff, #3d63a8); }
+.ic.fire { background: radial-gradient(circle at 50% 60%, #ffe066, #e2401a 55%, #4a0c04); }
+.ic.potb { background: radial-gradient(circle at 50% 60%, #7ab8ff, #1d3e8a); }
+.ic.crystal { background: linear-gradient(135deg, #fff7a8, #e0b020 60%, #6a4a00); }
+.ic.lotus { background: linear-gradient(135deg, #c8e8ff, #3a5a8a 60%, #10203a); }
+.q1 { color: var(--q-common); }
+.cg { color: var(--coin-g); font-style: normal; } .cs { color: var(--coin-s); font-style: normal; } .cc { color: var(--coin-c); font-style: normal; }
+.up { color: var(--wow-green); } .down { color: var(--wow-red); }
+.dim { color: var(--wow-dim); } .na { color: var(--wow-grey); } .old { color: var(--wow-orange); }
+
+.sp-spacer { flex: 1; }
+.sp-foot { display: flex; align-items: center; gap: 10px; padding: 6px 16px 10px; border-top: 1px solid #333; }
+.sp-hint { flex: 1; font-size: 10px; color: #bdbdbd; line-height: 1.25; }
+.btn { height: 24px; display: flex; align-items: center; justify-content: center; border-radius: 3px; font-size: 12px; padding: 0 10px; flex: none; }
+.btn.red { min-width: 176px; color: var(--wow-gold); border: 1px solid #c79c3a; background: linear-gradient(#a3160a, #5a0802); }
+.btn.off { min-width: 176px; color: var(--wow-grey); border: 1px solid #5a5a5a; background: linear-gradient(#3a3a3a, #222); }
+.btn.sm { min-width: 0; height: 22px; font-size: 11px; }
+.flip-sum { margin: 6px 16px 0; padding: 6px 10px 0; font-size: 11px; color: #cfcfcf; border-top: 1px solid #333; display: flex; gap: 18px; }
+.flip-sum .k { color: var(--wow-dim); }
+.flip-sum .skip { margin-left: auto; color: var(--wow-dim); font-size: 10.5px; }
+.in { display: inline-block; min-width: 34px; border: 1px solid #777; background: rgba(0,0,0,.6); padding: 0 5px; line-height: 14px; text-align: right; font-size: 11px; color: var(--wow-white); }
+.in.on { border-color: var(--wow-gold); }
+.in.on::after { content: "|"; color: var(--wow-gold); margin-left: 1px; }
+
+/* --- Checkbox (the game's UICheckButton look) --- */
+.cb { display: inline-block; width: 16px; height: 16px; vertical-align: middle; position: relative;
+  border: 1px solid #8a7a4a; background: linear-gradient(#262626, #0c0c0c); box-shadow: inset 0 0 0 1px #000; }
+.cb.on::after { content: "✔"; position: absolute; left: 1px; top: -4px; font: bold 15px/20px var(--wow-font-ui); color: var(--wow-gold); }
+.st { display: inline-block; width: 14px; height: 14px; flex: none; border-radius: 50%; border: 1px solid #5a5a5a; position: relative; }
+.st.done { border-color: transparent; }
+.st.done::after { content: "✔"; position: absolute; left: 0; top: -4px; font: bold 15px/20px var(--wow-font-ui); color: var(--wow-green); }
+.sl-prog .left { color: var(--wow-white); }
+.sl-prog .left b { color: var(--wow-orange); font-weight: normal; }
+.sl-auto { margin: 4px 12px 0; font-size: 10px; color: var(--wow-green); }
+.sl-sep { margin: 4px 12px 2px; font-size: 9.5px; letter-spacing: .4px; color: var(--wow-dim); text-transform: uppercase; border-top: 1px solid #2a2a2a; padding-top: 4px; }
+.ctx { position: absolute; width: 150px; padding: 4px 0; background: rgba(10,10,14,.97); border: 1px solid #5a5a6a; box-shadow: 0 0 0 1px #000; font-size: 11.5px; z-index: 2; }
+.ctx .t { color: var(--wow-gold); padding: 2px 10px 4px; display: block; }
+.ctx div { padding: 3px 10px; color: var(--wow-white); } .ctx div.h { background: rgba(255, 209, 0, .15); }
+
+/* --- Shopping list window (new) --- */
+.sl { width: 380px; position: relative; display: flex; flex-direction: column; flex: none;
+  background: var(--wow-bg); border: 1px solid #3c3c3c; box-shadow: 0 0 0 1px #000, 0 6px 18px rgba(0,0,0,.75);
+  font: 12px/1.2 var(--wow-font); color: var(--wow-white); text-shadow: 1px 1px 0 #000; }
+.sl-head { height: 32px; display: flex; align-items: center; padding: 0 8px 0 12px; gap: 8px; }
+.sl-head .sp-name { font-size: 14px; flex: 1; }
+.sl-prog { margin: 0 12px; padding: 6px 8px; background: var(--wow-card); border-left: 2px solid var(--buy); font-size: 11px; color: #cfcfcf; }
+.sl-prog .big { font-size: 14px; color: var(--wow-white); }
+.sl-prog .bar { position: relative; height: 4px; margin: 4px 0 3px; background: #2a2a2a; border: 1px solid #000; }
+.sl-prog .bar i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--buy); }
+.sl-cols { display: flex; padding: 8px 12px 2px; font-size: 9.5px; letter-spacing: .4px; color: var(--wow-dim); text-transform: uppercase; }
+.sl-cols .c1 { flex: 1; padding-left: 24px; } .sl-cols .c2 { width: 80px; text-align: right; } .sl-cols .c3 { width: 80px; text-align: right; }
+.sl-row { display: flex; align-items: center; height: 26px; padding: 0 12px; gap: 6px; }
+.sl-row:hover { background: rgba(255,255,255,.05); }
+.sl-row .nm { flex: 1; display: flex; align-items: center; overflow: hidden; white-space: nowrap; }
+.sl-row .qty { width: 80px; text-align: right; white-space: nowrap; }
+.sl-row .px { width: 80px; text-align: right; white-space: nowrap; font-size: 11px; }
+.sl-row.done .nm span:last-child { color: var(--wow-grey); text-decoration: line-through; }
+.sl-row.done .qty { color: var(--wow-green); }
+.sl-row.done .px { opacity: .55; }
+.sl-row.part .qty b { color: var(--wow-orange); font-weight: normal; }
+.sl-row.flash { background: rgba(63, 224, 63, .12); }
+.sl-row .in { min-width: 26px; }
+.sl-msg { margin: 18px 12px; text-align: center; color: #d8d8d8; font-size: 12px; line-height: 1.5; padding: 14px; border: 1px dashed #444; background: rgba(255,255,255,.03); }
+.sl-msg .t { color: var(--wow-gold); font-size: 14px; display: block; margin-bottom: 4px; }
+.sl-sec { margin: 8px 12px 0; padding-top: 8px; border-top: 1px solid #333; display: flex; align-items: center; gap: 6px; font-size: 11px; }
+.sl-sec .k { color: var(--wow-dim); }
+.sl-sec .sp-fill { flex: 1; }
+.sl-sec .in { min-width: 96px; text-align: left; }
+.sl-note { margin: 4px 12px 0; font-size: 10px; color: #bdbdbd; line-height: 1.3; }
+.sl-foot { margin-top: 8px; display: flex; gap: 6px; padding: 6px 12px 10px; border-top: 1px solid #333; }
+.sl-foot .grow { flex: 1; }
+
+/* --- Export dialog, chat, tooltip --- */
+.dlg { position: absolute; width: 420px; padding: 10px 12px 12px; background: rgba(10,10,14,.97); border: 1px solid #5a5a6a; box-shadow: 0 0 0 1px #000, 0 8px 24px rgba(0,0,0,.8);
+  font: 12px/1.3 var(--wow-font); color: var(--wow-white); text-shadow: 1px 1px 0 #000; }
+.dlg .t { color: var(--wow-gold); font-size: 14px; display: block; margin-bottom: 6px; }
+.dlg .box { font: 11px/1.4 Consolas, monospace; color: #fff; background: rgba(0,0,0,.7); border: 1px solid var(--wow-gold); padding: 6px; word-break: break-all; }
+.dlg .box .selx { background: #2e5bb8; }
+.dlg .help { font-size: 10.5px; color: #cfcfcf; margin: 6px 0 8px; line-height: 1.4; }
+.dlg .row { display: flex; justify-content: flex-end; gap: 6px; }
+.chat { position: absolute; left: 24px; bottom: 24px; width: 520px; font: 13px/1.4 var(--wow-font-ui); text-shadow: 1px 1px 0 #000; }
+.chat div { color: #ffff00; } .chat .sys { color: #ffff00; } .chat .st { color: #ffff00; }
+.chat .lk { color: var(--q-common); }
+.mailbox { width: 1036px; height: 600px; flex: none; border: 1px dashed #5a4a30; color: #8a7a5a; display: flex; align-items: center; justify-content: center; font-size: 13px; text-align: center; }
+</style>
+</head>
+<body>
+<h1>stockpile — liste d'achats : cocher les flips, cocher en achetant, exporter vers TSM, poster au reroll</h1>
+<p class="intro">Sur l'onglet <b>Flip</b> (le récap des deux hôtels des ventes), chaque ligne gagne une case à cocher à gauche. Une ligne cochée va dans la <b>Shopping list</b> avec la quantité suggérée par Flip et le prix Blackwater du scan comme prix max. La liste est une petite fenêtre à part, déplaçable, ouverte en cochant une ligne, par le bouton « Shopping list (N) » du pied de l'onglet Flip, ou par <code>/stockpile list</code>. Pendant les achats, chaque achat d'un objet de la liste s'ajoute à sa quantité achetée ; la ligne se coche seule à la quantité visée. Export vers TSM (chaîne d'import d'un groupe « Selo Shopping ») et envoi au reroll par la boîte aux lettres, depuis la fenêtre de la liste. Seule modification de la table Flip : la colonne de cases et le bouton du pied. Textes de l'addon en anglais, comme le reste.</p>
+
+<!-- ============ 1. FLIP TAB WITH CHECKBOXES ============ -->
+<section class="plate">
+  <h2>1. Onglet Flip avec ses cases à cocher, la liste ouverte à côté</h2>
+  <p>À Booty Bay devant l'encanteur Blackwater. Trois flips cochés : Black Lotus, Arcane Crystal, Major Mana Potion. Cocher la première ligne a ouvert la liste (fenêtre à droite, déplaçable, elle se souvient de sa position). Décocher une ligne la retire de la liste si rien n'en a encore été acheté. Un clic sur la ligne hors de la case recherche toujours l'objet. Le bouton « Shopping list (3) » à côté de Scan ouvre ou ferme la liste. Dans la liste, la quantité de Major Mana Potion est en cours de modification (40 → 20) ; le prix max est le prix Blackwater au moment du coche.</p>
+  <div class="scene">
+  <div class="sp">
+    <div class="sp-head">
+      <span class="sp-name">Stockpile</span><span class="sp-sub">Buy low, sell high</span>
+      <div class="sp-tabs"><span class="sp-tab">Deals<span class="n">5</span></span><span class="sp-tab">Goods</span><span class="sp-tab on">Flip<span class="n">5</span></span></div>
+      <span class="sp-close">×</span>
+    </div>
+    <div class="sp-cards">
+      <div class="sp-card side"><div class="lbl">Horde auction house</div><div class="val side">scanned 25 min ago</div><div class="note">3,812 items · today 11:58</div></div>
+      <div class="sp-card side bw"><div class="lbl">Blackwater auction house</div><div class="val side">scanned 3 min ago</div><div class="note">1,406 items · today 12:20</div></div>
+      <div class="sp-card rules"><div class="lbl">Rules</div>
+        <div class="rl"><span class="k">Sold per day</span>at least <span class="in">1</span></div>
+        <div class="rl"><span class="k">Profit</span>at least <span class="in">10</span>% each, <span class="in">1g</span> a line</div>
+      </div>
+      <div class="sp-card buy"><div class="lbl">Flips</div><div class="val buy">5 flips · 228<i class="cg">g</i> 10<i class="cs">s</i></div><div class="note"><span class="up">+115g 32s</span> expected after the 5% cut</div></div>
+    </div>
+    <table class="sp-t">
+      <tr><th></th><th class="l" style="padding-left:30px">Item</th><th>Blackwater</th><th>Target sell</th><th>Avg sale</th><th>Sold / day</th><th>Profit each</th><th>%</th><th>Buy</th><th>Profit</th></tr>
+      <tr class="row sig-flip"><td class="ck"><span class="cb on"></span></td><td class="l item"><span class="bar"></span><span class="ic lotus"></span><span class="q1">Black Lotus</span></td><td>12<i class="cg">g</i> 40<i class="cs">s</i><span class="sub">× 6</span></td><td>19<i class="cg">g</i> 80<i class="cs">s</i></td><td>17<i class="cg">g</i> 10<i class="cs">s</i></td><td>4.2</td><td class="up">+6<i class="cg">g</i> 41<i class="cs">s</i></td><td class="up">+52%</td><td>6<span class="sub">all listed</span></td><td class="up">+38<i class="cg">g</i> 46<i class="cs">s</i></td></tr>
+      <tr class="row sig-flip"><td class="ck"><span class="cb on"></span></td><td class="l item"><span class="bar"></span><span class="ic crystal"></span><span class="q1">Arcane Crystal</span></td><td>9<i class="cg">g</i> 75<i class="cs">s</i><span class="sub">× 14</span></td><td>15<i class="cg">g</i> 12<i class="cs">s</i><span class="cap">cap</span></td><td>12<i class="cg">g</i> 60<i class="cs">s</i></td><td>2.1</td><td class="up">+4<i class="cg">g</i> 61<i class="cs">s</i></td><td class="up">+47%</td><td>6<span class="sub">3 days</span></td><td class="up">+27<i class="cg">g</i> 66<i class="cs">s</i></td></tr>
+      <tr class="row sig-flip"><td class="ck"><span class="cb on"></span></td><td class="l item"><span class="bar"></span><span class="ic potb"></span><span class="q1">Major Mana Potion</span></td><td>82<i class="cs">s</i><span class="sub">× 40</span></td><td>1<i class="cg">g</i> 52<i class="cs">s</i></td><td>1<i class="cg">g</i> 38<i class="cs">s</i></td><td>18</td><td class="up">+62<i class="cs">s</i> 40<i class="cc">c</i></td><td class="up">+76%</td><td>40<span class="sub">all listed</span></td><td class="up">+24<i class="cg">g</i> 96<i class="cs">s</i></td></tr>
+      <tr class="row sig-flip"><td class="ck"><span class="cb"></span></td><td class="l item"><span class="bar"></span><span class="ic herb"></span><span class="q1">Dreamfoil</span></td><td>21<i class="cs">s</i><span class="sub">× 200</span></td><td>30<i class="cs">s</i></td><td>29<i class="cs">s</i></td><td>60</td><td class="up">+7<i class="cs">s</i> 50<i class="cc">c</i></td><td class="up">+36%</td><td>180<span class="sub">3 days</span></td><td class="up">+13<i class="cg">g</i> 50<i class="cs">s</i></td></tr>
+      <tr class="row sig-flip"><td class="ck"><span class="cb"></span></td><td class="l item"><span class="bar"></span><span class="ic fire"></span><span class="q1">Elemental Fire</span></td><td>41<i class="cs">s</i><span class="sub">× 60</span></td><td>62<i class="cs">s</i></td><td>58<i class="cs">s</i></td><td>35</td><td class="up">+17<i class="cs">s</i> 90<i class="cc">c</i></td><td class="up">+44%</td><td>60<span class="sub">all listed</span></td><td class="up">+10<i class="cg">g</i> 74<i class="cs">s</i></td></tr>
+    </table>
+    <div class="sp-spacer"></div>
+    <div class="flip-sum"><span><span class="k">Flips:</span> 5</span><span><span class="k">To spend:</span> 228<i class="cg">g</i> 10<i class="cs">s</i></span><span><span class="k">Expected profit:</span> <span class="up">+115<i class="cg">g</i> 32<i class="cs">s</i></span></span><span class="skip">Skipped: 7 sell under 1 a day · 4 profit too low</span></div>
+    <div class="sp-foot">
+      <div class="sp-hint">Tick a line to add it to your shopping list; click it to search the item at this auction house.<br>Buy at Blackwater, post at your faction's auction house. Scans are shared by all your characters.</div>
+      <span class="btn red">Shopping list (3)</span>
+      <span class="btn red">Scan Blackwater</span>
+    </div>
+  </div>
+
+  <div class="sl">
+    <div class="sl-head"><span class="sp-name">Shopping list</span><span class="sp-close">×</span></div>
+    <div class="sl-prog"><span class="big">52 items to buy on 3 lines</span><div class="bar"><i style="width:0%"></i></div>Up to 165<i class="cg">g</i> 70<i class="cs">s</i> at the max prices</div>
+    <div class="sl-cols"><span class="c1">Item</span><span class="c2">Bought</span><span class="c3">Max each</span></div>
+    <div class="sl-row"><span class="st"></span><span class="nm"><span class="ic lotus"></span><span class="q1">Black Lotus</span></span><span class="qty">0 / <span class="in">6</span></span><span class="px">12<i class="cg">g</i> 40<i class="cs">s</i></span></div>
+    <div class="sl-row"><span class="st"></span><span class="nm"><span class="ic crystal"></span><span class="q1">Arcane Crystal</span></span><span class="qty">0 / <span class="in">6</span></span><span class="px">9<i class="cg">g</i> 75<i class="cs">s</i></span></div>
+    <div class="sl-row"><span class="st"></span><span class="nm"><span class="ic potb"></span><span class="q1">Major Mana Potion</span></span><span class="qty">0 / <span class="in on">20</span></span><span class="px">82<i class="cs">s</i></span></div>
+    <div class="sl-auto">Lines tick themselves as you buy. Right-click a line to mark it bought or remove it.</div>
+    <div class="sl-sec"><span class="k">Alt:</span><span class="in">Gromthar</span><span class="sp-fill"></span><span class="btn off sm">Send to Gromthar</span></div>
+    <div class="sl-note">At a mailbox: sends what you bought from this list, 12 items a mail, one click per mail.</div>
+    <div class="sl-foot"><span class="btn red sm">Copy to TSM</span><span class="grow"></span><span class="btn off sm">Clear bought</span><span class="btn red sm">Clear all</span></div>
+  </div>
+  </div>
+</section>
+
+<!-- ============ 2. BUYING ============ -->
+<section class="plate">
+  <h2>2. Pendant les achats : détection et coche automatique</h2>
+  <p>La personne achète dans la fenêtre de l'hôtel des ventes (celle du jeu ou de TSM). Rien à cocher dans la liste : elle se remplit seule. Black Lotus : 6 sur 6, coché tout seul (coche verte, ligne barrée) et descendu sous « Bought », en bas. Arcane Crystal : 2 achetés sur 6 à l'instant, la ligne s'éclaire brièvement et une ligne de chat le confirme. Major Mana Potion pas encore commencé. Un achat au-delà de la quantité visée compte quand même (« 8 / 6 »). La carte du haut dit ce qui reste à acheter. Secours discret, sans case : clic droit sur une ligne, « Mark as bought » (la coche sans attendre la quantité, par exemple achat hors hôtel des ventes) ou « Remove from list » ; menu montré ici sur Arcane Crystal. « Mark as bought » met la quantité achetée à la quantité visée. « Clear bought » retire les lignes achetées ; elles restent dans la liste jusque-là, même après l'envoi par courrier.</p>
+  <div class="scene" style="padding-bottom:110px">
+  <div class="sl">
+    <div class="sl-head"><span class="sp-name">Shopping list</span><span class="sp-close">×</span></div>
+    <div class="sl-prog"><span class="big left">Left: <b>4</b> Arcane Crystal, <b>20</b> Major Mana Potion</span><div class="bar"><i style="width:25%"></i></div>Spent 93<i class="cg">g</i> 90<i class="cs">s</i> · up to 55<i class="cg">g</i> 40<i class="cs">s</i> left at the max prices</div>
+    <div class="sl-cols"><span class="c1">Item</span><span class="c2">Bought</span><span class="c3">Max each</span></div>
+    <div class="sl-row part flash"><span class="st"></span><span class="nm"><span class="ic crystal"></span><span class="q1">Arcane Crystal</span></span><span class="qty"><b>2</b> / <span class="in">6</span></span><span class="px">9<i class="cg">g</i> 75<i class="cs">s</i></span></div>
+    <div class="sl-row"><span class="st"></span><span class="nm"><span class="ic potb"></span><span class="q1">Major Mana Potion</span></span><span class="qty">0 / <span class="in">20</span></span><span class="px">82<i class="cs">s</i></span></div>
+    <div class="sl-sep">Bought</div>
+    <div class="sl-row done"><span class="st done"></span><span class="nm"><span class="ic lotus"></span><span>Black Lotus</span></span><span class="qty">6 / 6</span><span class="px">12<i class="cg">g</i> 40<i class="cs">s</i></span></div>
+    <div class="sl-auto">Lines tick themselves as you buy. Right-click a line to mark it bought or remove it.</div>
+    <div class="sl-sec"><span class="k">Alt:</span><span class="in">Gromthar</span><span class="sp-fill"></span><span class="btn off sm">Send to Gromthar</span></div>
+    <div class="sl-note">At a mailbox: sends what you bought from this list, 12 items a mail, one click per mail.</div>
+    <div class="sl-foot"><span class="btn red sm">Copy to TSM</span><span class="grow"></span><span class="btn red sm">Clear bought</span><span class="btn red sm">Clear all</span></div>
+  </div>
+  <div class="ctx" style="left:250px; top:150px"><span class="t">Arcane Crystal</span><div class="h">Mark as bought</div><div>Remove from list</div></div>
+  <div class="chat">
+    <div>Stockpile: bought 6 <span class="lk">[Black Lotus]</span>, 6 of 6 — done.</div>
+    <div>Stockpile: bought 2 <span class="lk">[Arcane Crystal]</span>, 2 of 6.</div>
+  </div>
+  </div>
+</section>
+
+<!-- ============ 3. EXPORT TO TSM ============ -->
+<section class="plate">
+  <h2>3. Copy to TSM : la chaîne d'import du groupe</h2>
+  <p>« Copy to TSM » ouvre une petite boîte avec la chaîne déjà sélectionnée (un addon ne peut pas écrire dans le presse-papiers : Ctrl+C reste à la personne). Elle crée ou complète le groupe « Selo Shopping » avec tous les objets de la liste (achetés ou non). Côté TSM : Groups, Import, coller ; ensuite le groupe sert à une opération Shopping ou Mailing dans TSM. Escape ou Close ferme la boîte.</p>
+  <div class="scene">
+  <div class="sl">
+    <div class="sl-head"><span class="sp-name">Shopping list</span><span class="sp-close">×</span></div>
+    <div class="sl-prog"><span class="big left">Left: <b>4</b> Arcane Crystal, <b>20</b> Major Mana Potion</span><div class="bar"><i style="width:25%"></i></div>Spent 93<i class="cg">g</i> 90<i class="cs">s</i> · up to 55<i class="cg">g</i> 40<i class="cs">s</i> left at the max prices</div>
+    <div class="sl-cols"><span class="c1">Item</span><span class="c2">Bought</span><span class="c3">Max each</span></div>
+    <div class="sl-row part"><span class="st"></span><span class="nm"><span class="ic crystal"></span><span class="q1">Arcane Crystal</span></span><span class="qty"><b>2</b> / <span class="in">6</span></span><span class="px">9<i class="cg">g</i> 75<i class="cs">s</i></span></div>
+    <div class="sl-row"><span class="st"></span><span class="nm"><span class="ic potb"></span><span class="q1">Major Mana Potion</span></span><span class="qty">0 / <span class="in">20</span></span><span class="px">82<i class="cs">s</i></span></div>
+    <div class="sl-sep">Bought</div>
+    <div class="sl-row done"><span class="st done"></span><span class="nm"><span class="ic lotus"></span><span>Black Lotus</span></span><span class="qty">6 / 6</span><span class="px">12<i class="cg">g</i> 40<i class="cs">s</i></span></div>
+    <div class="sl-auto">Lines tick themselves as you buy. Right-click a line to mark it bought or remove it.</div>
+    <div class="sl-sec"><span class="k">Alt:</span><span class="in">Gromthar</span><span class="sp-fill"></span><span class="btn off sm">Send to Gromthar</span></div>
+    <div class="sl-note">At a mailbox: sends what you bought from this list, 12 items a mail, one click per mail.</div>
+    <div class="sl-foot"><span class="btn red sm">Copy to TSM</span><span class="grow"></span><span class="btn red sm">Clear bought</span><span class="btn red sm">Clear all</span></div>
+  </div>
+  <div class="dlg" style="position:relative">
+    <span class="t">Copy to TSM</span>
+    <div class="box"><span class="selx">group:Selo Shopping,i:13468,i:12363,i:13444</span></div>
+    <div class="help">Press Ctrl+C to copy. In TradeSkillMaster: Groups, Import, paste. It creates the group <b>Selo Shopping</b> with the 3 items of your list.</div>
+    <div class="row"><span class="btn red sm">Close</span></div>
+  </div>
+  </div>
+</section>
+
+<!-- ============ 4. MAILBOX ============ -->
+<section class="plate">
+  <h2>4. À la boîte aux lettres : envoyer au reroll</h2>
+  <p>Tout est acheté (trois coches vertes posées par les achats). À une boîte aux lettres, le bouton « Send to Gromthar » devient actif ; ici 32 objets font 6 piles, un seul courrier. Un clic attache depuis les sacs les quantités achetées de la liste (jamais plus) et envoie le courrier, puis le bouton se grise « All sent ». Au-delà de 12 piles, le bouton dit « Send to Gromthar (1 of 2) », un clic par courrier. Une ligne de chat dit ce qui est parti (montrée ici telle qu'elle s'affichera après le clic). Le nom du reroll se règle une fois, gardé pour tout le compte.</p>
+  <div class="scene" style="padding-bottom:110px">
+  <div class="mailbox">la fenêtre du courrier du jeu (inchangée)</div>
+  <div class="sl">
+    <div class="sl-head"><span class="sp-name">Shopping list</span><span class="sp-close">×</span></div>
+    <div class="sl-prog"><span class="big up">All bought: 32 items on 3 lines</span><div class="bar"><i style="width:100%"></i></div>Spent 148<i class="cg">g</i> 20<i class="cs">s</i> · 1<i class="cg">g</i> 10<i class="cs">s</i> under the max prices</div>
+    <div class="sl-cols"><span class="c1">Item</span><span class="c2">Bought</span><span class="c3">Max each</span></div>
+    <div class="sl-row done"><span class="st done"></span><span class="nm"><span class="ic lotus"></span><span>Black Lotus</span></span><span class="qty">6 / 6</span><span class="px">12<i class="cg">g</i> 40<i class="cs">s</i></span></div>
+    <div class="sl-row done"><span class="st done"></span><span class="nm"><span class="ic crystal"></span><span>Arcane Crystal</span></span><span class="qty">6 / 6</span><span class="px">9<i class="cg">g</i> 75<i class="cs">s</i></span></div>
+    <div class="sl-row done"><span class="st done"></span><span class="nm"><span class="ic potb"></span><span>Major Mana Potion</span></span><span class="qty">20 / 20</span><span class="px">82<i class="cs">s</i></span></div>
+    <div class="sl-sec"><span class="k">Alt:</span><span class="in">Gromthar</span><span class="sp-fill"></span><span class="btn red sm">Send to Gromthar</span></div>
+    <div class="sl-note">6 stacks to send: 1 mail. More than 12 stacks: one click per mail.</div>
+    <div class="sl-foot"><span class="btn red sm">Copy to TSM</span><span class="grow"></span><span class="btn red sm">Clear bought</span><span class="btn red sm">Clear all</span></div>
+  </div>
+  <div class="chat">
+    <div>Stockpile: after the click: sent to Gromthar: 6 <span class="lk">[Black Lotus]</span>, 6 <span class="lk">[Arcane Crystal]</span>, 20 <span class="lk">[Major Mana Potion]</span>.</div>
+  </div>
+  </div>
+</section>
+
+<!-- ============ 5. EMPTY / NO ALT ============ -->
+<section class="plate">
+  <h2>5. Liste vide, et reroll pas encore réglé</h2>
+  <p>Gauche : <code>/stockpile list</code> sans aucun flip coché sur l'onglet Flip : le message explique comment remplir la liste ; Copy to TSM et les deux Clear sont grisés. Droite : à la boîte aux lettres, des objets achetés mais aucun nom de reroll : le champ Alt est vide et en attente de saisie, le bouton dit « Set your alt first », grisé.</p>
+  <div class="scene">
+  <div class="sl">
+    <div class="sl-head"><span class="sp-name">Shopping list</span><span class="sp-close">×</span></div>
+    <div class="sl-msg"><span class="t">Your shopping list is empty</span>Tick flips on Stockpile's Flip tab to add them here, with how many to buy and the most to pay each.</div>
+    <div class="sl-sec"><span class="k">Alt:</span><span class="in">Gromthar</span><span class="sp-fill"></span><span class="btn off sm">Send to Gromthar</span></div>
+    <div class="sl-note">At a mailbox: sends what you bought from this list, 12 items a mail, one click per mail.</div>
+    <div class="sl-foot"><span class="btn off sm">Copy to TSM</span><span class="grow"></span><span class="btn off sm">Clear bought</span><span class="btn off sm">Clear all</span></div>
+  </div>
+  <div class="sl">
+    <div class="sl-head"><span class="sp-name">Shopping list</span><span class="sp-close">×</span></div>
+    <div class="sl-prog"><span class="big left">Left: <b>4</b> Arcane Crystal</span><div class="bar"><i style="width:66%"></i></div>Spent 93<i class="cg">g</i> 90<i class="cs">s</i> · up to 39<i class="cg">g</i> left at the max prices</div>
+    <div class="sl-cols"><span class="c1">Item</span><span class="c2">Bought</span><span class="c3">Max each</span></div>
+    <div class="sl-row part"><span class="st"></span><span class="nm"><span class="ic crystal"></span><span class="q1">Arcane Crystal</span></span><span class="qty"><b>2</b> / <span class="in">6</span></span><span class="px">9<i class="cg">g</i> 75<i class="cs">s</i></span></div>
+    <div class="sl-sep">Bought</div>
+    <div class="sl-row done"><span class="st done"></span><span class="nm"><span class="ic lotus"></span><span>Black Lotus</span></span><span class="qty">6 / 6</span><span class="px">12<i class="cg">g</i> 40<i class="cs">s</i></span></div>
+    <div class="sl-auto">Lines tick themselves as you buy. Right-click a line to mark it bought or remove it.</div>
+    <div class="sl-sec"><span class="k">Alt:</span><span class="in on"></span><span class="sp-fill"></span><span class="btn off sm">Set your alt first</span></div>
+    <div class="sl-note">Type the name of the character who sells at home (same faction, same realm).</div>
+    <div class="sl-foot"><span class="btn red sm">Copy to TSM</span><span class="grow"></span><span class="btn red sm">Clear bought</span><span class="btn red sm">Clear all</span></div>
+  </div>
+  </div>
+</section>
+</body>
+</html>

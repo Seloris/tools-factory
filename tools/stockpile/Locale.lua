@@ -164,9 +164,8 @@ ns.L = {
   noFlipTitle = "No flip right now",
   noFlipText = "No item is cheap enough at Blackwater to resell here with your rules.\n"
     .. "Blackwater prices move fast: scan it again later, or loosen the rules above.",
-  hintFlip = "Click a line to search the item at this auction house. Buy at Blackwater, post at your faction's auction "
-    .. "house.\nScan records the lowest buyout of every item here, and the prices of the likely flips; scans are shared by all "
-    .. "your characters.",
+  hintFlip = "Tick a line to add it to your shopping list; click it to search the item at this auction house.\n"
+    .. "Buy at Blackwater, post at your faction's auction house. Scans are shared by all your characters.",
   hintScan = "Scan records the lowest buyout of every item at the auction house you stand at, and the prices of the likely "
     .. "flips; scans are shared by all your characters.",
   scanAt = "Scan %s",
@@ -178,6 +177,44 @@ ns.L = {
   stopClosed = "the auction house closed",
   stopNoAnswer = "no answer from the auction house",
   stopReplaced = "another search took its place",
+
+  listButton = "Shopping list (%d)",
+  listTitle = "Shopping list",
+  listEmptyTitle = "Your shopping list is empty",
+  listEmptyText = "Tick flips on Stockpile's Flip tab to add them here, with how many to buy and the most to pay each.",
+  listToBuy = "%d items to buy on %d lines",
+  listUpTo = "up to %s at the max prices",
+  listLeft = "Left: ",
+  listLeftItem = "%d %s",
+  listSpentLeft = "Spent %s · up to %s left at the max prices",
+  listAllBought = "All bought: %d items on %d lines",
+  listSpent = "Spent %s",
+  colBought = "Bought", colMax = "Max each",
+  listBoughtSep = "Bought",
+  listHint = "Lines tick themselves as you buy. Right-click a line to mark it bought or remove it.",
+  markBought = "Mark as bought",
+  removeLine = "Remove from list",
+  clearBought = "Clear bought",
+  clearAll = "Clear all",
+  altLabel = "Alt:",
+  sendTo = "Send to %s",
+  sendToOf = "Send to %s (1 of %d)",
+  setAltFirst = "Set your alt first",
+  allSent = "All sent",
+  notInBagsYet = "Take them from your mail first",
+  mailNote = "At a mailbox: sends what you bought from this list, 12 items a mail, one click per mail. Same faction, "
+    .. "same realm only.",
+  altNote = "Type the name of the character who sells at home (same faction, same realm).",
+  mailSubject = "Stockpile shopping",
+  copyListTitle = "TSM group: Selo Shopping",
+  copyListHint = "Press Ctrl+C, then in TSM: Groups, Import, paste. It holds every item of your list; to refresh it, "
+    .. "delete the old Selo Shopping group in TSM first.",
+  boughtChat = "Stockpile: bought %d %s, %d of %d.",
+  boughtDoneChat = "Stockpile: bought %d %s, %d of %d — done.",
+  sentChat = "Stockpile: sent to %s: %s.",
+  mailFailed = "Stockpile: the mail was not sent; nothing counted as sent.",
+  mailBusy = "Stockpile: free your cursor, then click Send again.",
+
   stopByYou = "you stopped it",
   rescan = "Rescan",
   rescanStop = "Stop",

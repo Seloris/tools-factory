@@ -371,10 +371,112 @@ function Core.flips(bw, home, rules, stats)
 end
 
 -- TradeSkillMaster group import string, in TSM's plain group list format ("group:{path}", then item strings, comma
--- separated): one item per tracked id; nil when nothing is tracked, as TSM refuses a list without items.
-function Core.tsmImport(ids)
+-- separated): one item per id; nil without ids, as TSM refuses a list without items.
+function Core.tsmImport(ids, group)
   if #ids == 0 then return nil end
-  local parts = { "group:Selo Stockpile" }
+  local parts = { "group:" .. (group or "Selo Stockpile") }
   for _, id in ipairs(ids) do parts[#parts + 1] = format("i:%d", id) end
   return table.concat(parts, ",")
+end
+
+-- Shopping list -----------------------------------------------------------------
+-- A line: { id, n (quantity to buy), max (most to pay each, copper), bought, sent (mailed to the alt), spent (copper) }.
+
+function Core.listFind(lines, id)
+  for i, line in ipairs(lines) do
+    if line.id == id then return line, i end
+  end
+end
+
+-- An item already listed keeps its line as it is.
+function Core.listAdd(lines, id, n, maxEach)
+  local line = Core.listFind(lines, id)
+  if line then return line end
+  line = { id = id, n = n, max = maxEach, bought = 0, sent = 0, spent = 0 }
+  lines[#lines + 1] = line
+  return line
+end
+
+function Core.listRemove(lines, id)
+  local _, i = Core.listFind(lines, id)
+  if i then table.remove(lines, i) end
+end
+
+-- Unticking a flip removes its line only while nothing of it is bought: true when removed.
+function Core.listUntick(lines, id)
+  local line = Core.listFind(lines, id)
+  if not line or line.bought > 0 then return false end
+  Core.listRemove(lines, id)
+  return true
+end
+
+-- A purchase of a listed item; nil when the item is not listed. Buying over the quantity still counts.
+function Core.listBuy(lines, id, qty, paid)
+  local line = Core.listFind(lines, id)
+  if not line then return nil end
+  line.bought, line.spent = line.bought + qty, line.spent + (paid or 0)
+  return line
+end
+
+function Core.listDone(line) return line.bought >= line.n end
+
+-- The quantity to buy typed in the list: a whole number from 1; false (unchanged) otherwise.
+function Core.listSetQty(line, text)
+  local n = tonumber((text or ""):match("^%s*(%d+)%s*$") or "")
+  if not n or n < 1 then return false end
+  line.n = n
+  return true
+end
+
+function Core.listMarkBought(line) line.bought = max(line.bought, line.n) end
+
+function Core.listClearBought(lines)
+  for i = #lines, 1, -1 do
+    if Core.listDone(lines[i]) then table.remove(lines, i) end
+  end
+end
+
+-- Open lines then bought ones, each in list order; what is left to buy and the most it costs at the max prices;
+-- got: what is bought up to each line's quantity, for the share bought.
+function Core.listSummary(lines)
+  local t = { open = {}, done = {}, left = 0, maxLeft = 0, spent = 0, items = 0, bought = 0, got = 0 }
+  for _, line in ipairs(lines) do
+    t.items, t.bought, t.spent = t.items + line.n, t.bought + line.bought, t.spent + line.spent
+    t.got = t.got + min(line.bought, line.n)
+    if Core.listDone(line) then
+      t.done[#t.done + 1] = line
+    else
+      t.open[#t.open + 1] = line
+      t.left = t.left + line.n - line.bought
+      t.maxLeft = t.maxLeft + (line.n - line.bought) * line.max
+    end
+  end
+  return t
+end
+
+-- What one mail carries to the alt: per line, what is bought and not yet sent, taken from the bags; whole stacks in bag
+-- order while they fit, then one stack split for the rest. bags: { [id] = { { bag, slot, count }, ... } }.
+-- list: the first perMail attachments { id, bag, slot, count, split }; mails: clicks needed; owed: bought, not sent.
+function Core.mailPlan(lines, bags, perMail)
+  local all, owed = {}, 0
+  for _, line in ipairs(lines) do
+    local rest = max(0, line.bought - line.sent)
+    owed = owed + rest
+    local stacks, used = bags[line.id] or {}, {}
+    for i, s in ipairs(stacks) do
+      if s[3] <= rest then
+        all[#all + 1] = { id = line.id, bag = s[1], slot = s[2], count = s[3], split = false }
+        rest, used[i] = rest - s[3], true
+      end
+    end
+    for i, s in ipairs(stacks) do
+      if rest > 0 and not used[i] then   -- every stack left is bigger than rest
+        all[#all + 1] = { id = line.id, bag = s[1], slot = s[2], count = rest, split = true }
+        rest = 0
+      end
+    end
+  end
+  local list = {}
+  for i = 1, min(perMail, #all) do list[i] = all[i] end
+  return { list = list, mails = math.ceil(#all / perMail), owed = owed }
 end
