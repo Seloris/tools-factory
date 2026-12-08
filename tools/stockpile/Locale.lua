@@ -30,6 +30,7 @@ ns.L = {
   colBuyNote = "price under your buy price, stock under target",
   colSell = "Sell now",
   colSellNote = "price over your sell price",
+  colGain = "Gain",
   noBuyText = "Nothing is cheap enough today.\nPrices move every day: check again after your next auction house visit.",
   noSellText = "Nothing is worth selling yet. Hold.",
   priceBuy = "%s  |cffa8a8a8· buy under %s|r  %s",

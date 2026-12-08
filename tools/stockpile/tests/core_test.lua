@@ -165,6 +165,24 @@ C.sortGoods(mixed)
 eq(mixed[1].held, 12, "biggest gain first")
 eq(mixed[12].held, 11, "no gain last, in tracking order")
 
+-- Profit column order: default, then biggest first, then smallest first, then default again.
+eq(C.nextSort(nil), "desc", "first click: biggest first")
+eq(C.nextSort("desc"), "asc", "second click: smallest first")
+eq(C.nextSort("asc"), nil, "third click: default order")
+
+local function idsOf(rs)
+  local s = {}
+  for i, x in ipairs(rs) do s[i] = string.format("%d", x.id or 0) end   -- a category header: 0
+  return table.concat(s, " ")
+end
+local byProfit = { { id = 1, profit = 50 }, { id = 2 }, { id = 3, profit = -20 }, { id = 4, profit = 50 }, { id = 5, profit = 300 },
+  { id = 6 } }
+eq(idsOf(C.sortBy(byProfit, "profit", "desc")), "5 1 4 3 2 6", "desc: biggest first, ties and no profit in their order, no profit last")
+eq(idsOf(C.sortBy(byProfit, "profit", "asc")), "3 1 4 5 2 6", "asc: smallest first, no profit still last")
+eq(idsOf(C.sortBy(byProfit, "profit", nil)), "1 2 3 4 5 6", "no order: the rows' order")
+eq(idsOf(byProfit), "1 2 3 4 5 6", "the rows themselves keep their order")
+eq(#C.sortBy({}, "profit", "desc"), 0, "nothing to sort")
+
 -- Summary: the cards and the Deals badge.
 local t = C.summary({
   row({ held = 23, price = 152000, paid = 168200, buyUnder = 160000, sellOver = 210000, target = 40 }),
@@ -384,6 +402,9 @@ eq(g[1].header, "plants", "folded header still shown")
 eq(g[1].count, 2, "folded header keeps its count")
 eq(g[2].header, "misc", "next category right after a folded one")
 eq(#C.group({}, catOf, {}), 0, "nothing tracked: no header")
+local mix = { { id = 1, c = "misc", profit = 5 }, { id = 2, c = "plants", profit = 90 }, { id = 3, c = "plants" },
+  { id = 4, c = "plants", profit = -5 }, { id = 5, c = "misc", profit = 70 } }
+eq(idsOf(C.group(C.sortBy(mix, "profit", "desc"), catOf, {})), "0 2 4 3 0 5 1", "sorted inside each category, no profit last")
 
 -- TSM group import string: the group path, then the tracked items.
 eq(C.tsmImport({}), nil, "nothing tracked: no import string")

@@ -358,6 +358,30 @@ local function fillHead(h, key, e)
   h:Show()
 end
 
+-- A table's profit header: a click cycles its order (ns.cycleSort), an arrow left of its label shows it.
+local sortHeads = {}
+local function sortHead(cell, key)
+  local b = CreateFrame("Button", nil, cell:GetParent())
+  b:SetAllPoints(cell)
+  fill(b, "HIGHLIGHT", 1, 1, 1, 0.05):SetAllPoints()
+  b.arrow = b:CreateTexture(nil, "ARTWORK")
+  b.arrow:SetSize(12, 12)
+  b.arrow:SetTexture("Interface\\Buttons\\Arrow-Down-Up")
+  b.cell, b.key = cell, key
+  b:SetScript("OnClick", function() ns.cycleSort(key) end)
+  sortHeads[#sortHeads + 1] = b
+end
+
+local function paintSortHeads()
+  for _, b in ipairs(sortHeads) do
+    local dir = db.sort[b.key]
+    b.arrow:SetShown(dir ~= nil)
+    b.arrow:SetTexCoord(0, 1, dir == "asc" and 1 or 0, dir == "asc" and 0 or 1)   -- flipped: points up
+    b.arrow:ClearAllPoints()
+    b.arrow:SetPoint("RIGHT", b.cell, "RIGHT", -min(b.cell:GetStringWidth(), b.cell:GetWidth() - 13) - 1, 0)   -- inside the cell
+  end
+end
+
 -- Deals tab: Buy now | Sell now ---------------------------------------------------
 
 local COL_W = (W - 32 - 14) / 2
@@ -371,8 +395,12 @@ for i, kind in ipairs({ "buy", "sell" }) do
   t:SetPoint("TOPLEFT", 0, 0)
   t:SetText(kind == "buy" and L.colBuy or L.colSell)
   t:SetTextColor(color[1], color[2], color[3])
+  local gain = text(col, "GameFontDisableSmall", "RIGHT")
+  gain:SetPoint("TOPRIGHT", 0, -2)
+  gain:SetText(L.colGain:upper())
+  sortHead(gain, kind)
   local note = text(col, "GameFontDisableSmall", "RIGHT")
-  note:SetPoint("TOPRIGHT", 0, -2)
+  note:SetPoint("RIGHT", gain, "LEFT", -20, 0)
   note:SetText(kind == "buy" and L.colBuyNote or L.colSellNote)
   local line = fill(col, "ARTWORK", 0.2, 0.2, 0.2)
   line:SetPoint("TOPLEFT", 0, -18)
@@ -450,8 +478,8 @@ stripSkip:SetPoint("RIGHT", -10, 0)
 
 -- Goods tab: every tracked item -----------------------------------------------------
 
-local COLS = { { "item", 210, "LEFT" }, { "stock", 140 }, { "buy", 75 }, { "price", 80 }, { "sell", 75 },
-  { "gauge", 160, "CENTER" }, { "signal", 100, "CENTER" }, { "paid", 80 }, { "profit", 84 } }
+local COLS = { { "item", 198, "LEFT" }, { "stock", 140 }, { "buy", 75 }, { "price", 80 }, { "sell", 75 },
+  { "gauge", 160, "CENTER" }, { "signal", 100, "CENTER" }, { "paid", 80 }, { "profit", 96 } }   -- profit: room for the sort arrow
 local HEADERS = { item = L.colItem, stock = L.colStock, buy = GREEN .. L.colBuyUnder .. "|r", price = L.colPrice,
   sell = GOLD .. L.colSellOver .. "|r", gauge = L.colGauge, signal = L.colSignal, paid = L.colPaid, profit = L.colProfit }
 local COLX = {}
@@ -486,6 +514,7 @@ for key, label in pairs(HEADERS) do
   headerCells[key]:SetText(label:upper())
 end
 layout(header, headerCells, COLS)
+sortHead(headerCells.profit, "goods")
 
 local rows = {}
 for i = 1, ROWS do
@@ -543,6 +572,7 @@ for key, label in pairs(FHEAD) do
   flipHeaderCells[key]:SetText(label:upper())
 end
 layout(flipHeader, flipHeaderCells, FCOLS)
+sortHead(flipHeaderCells.total, "flip")
 -- The item column also holds the shopping list's checkbox, before the icon.
 local function shiftItem(cell) cell:SetPoint("LEFT", cell:GetParent(), "LEFT", 52, 0); cell:SetWidth(230 - 58) end
 shiftItem(flipHeaderCells.item)
@@ -949,6 +979,11 @@ function ns.toggleFold(key, cat)
   ns.render()
 end
 
+function ns.cycleSort(key)
+  db.sort[key] = Core.nextSort(db.sort[key])
+  ns.render()
+end
+
 function ns.render()
   if not db or not f:IsShown() then return end
   local tsm, list, t, onDeals = state.tsm, state.list, state.sum, state.tab == "deals"
@@ -972,7 +1007,8 @@ function ns.render()
   content:SetPoint("TOPLEFT", 16, tsm and -118 or -158)
   empty:SetShown(emptyPanel(onFlip, tsm, n))
 
-  local buys, sells = deals("buy"), deals("sell")
+  paintSortHeads()
+  local buys, sells = Core.sortBy(deals("buy"), "gain", db.sort.buy), Core.sortBy(deals("sell"), "gain", db.sort.sell)
   local showDeals = onDeals and n > 0
   local buyShown, sellShown = grouped("buy", buys), grouped("sell", sells)
   if onDeals then state.offset = max(0, min(state.offset, max(#buyShown, #sellShown) - DEALS)) end
@@ -994,11 +1030,11 @@ function ns.render()
   end
 
   goods:SetShown(state.tab == "goods" and n > 0)
-  if state.tab == "goods" then fillTable("goods", list, rows, heads, header, fillRow) end
+  if state.tab == "goods" then fillTable("goods", Core.sortBy(list, "profit", db.sort.goods), rows, heads, header, fillRow) end
 
   flips:SetShown(onFlip and #flip.list > 0)
   if onFlip then
-    fillTable("flip", flip.list, flipRows, flipHeads, flipHeader, fillFlipRow)
+    fillTable("flip", Core.sortBy(flip.list, "total", db.sort.flip), flipRows, flipHeads, flipHeader, fillFlipRow)
     local p = Scan.running() and scanPct(state.scanning)
     local last, rescanning = state.house and scans()[state.house], Scan.rescanning()
     tsmButton:Hide()
@@ -1496,6 +1532,7 @@ events:SetScript("OnEvent", function(_, event, arg)
     db.scans = db.scans or {}
     db.flipRules = db.flipRules or { sold = 1, pct = 10, gold = 10000 }
     db.folded = db.folded or { goods = {}, buy = {}, sell = {}, flip = {} }   -- folded categories, per table
+    db.sort = db.sort or {}   -- profit column order ("desc", "asc", nil: default), per table: goods, buy, sell, flip
     if db.autoOpen == nil then db.autoOpen = true end
   elseif event == "GET_ITEM_INFO_RECEIVED" then
     ns.render()

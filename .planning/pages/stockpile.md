@@ -108,8 +108,9 @@ The player who trades auction house goods comes here to know, item by item, when
 
 ## Item categories
 
-- **FR-77** — The Goods lines, each Deals column and the flip lines are grouped by category, in this order: Plants (herbs), Elixirs (consumables: potions, elixirs, flasks…), Misc (everything else: essences, dyes, elemental, reagents…), Equipment (armor and weapons); the category comes from the game's item class, an item whose info is not loaded yet is in Misc until it loads; inside a category the items keep the order FR-51, FR-55 and FR-70 give.
+- **FR-77** — The Goods lines, each Deals column and the flip lines are grouped by category, in this order: Plants (herbs), Elixirs (consumables: potions, elixirs, flasks…), Misc (everything else: essences, dyes, elemental, reagents…), Equipment (armor and weapons); the category comes from the game's item class, an item whose info is not loaded yet is in Misc until it loads; inside a category the items keep the order FR-51, FR-55 and FR-70 give, or the profit order FR-94 sets.
 - **FR-78** — Each category has a header row, its name and its item count, above its items; clicking it folds or unfolds the category, its header staying; the fold state is saved account-wide, for each list on its own; a category with no item has no header.
+- **FR-94** — The profit header of each list is clickable: Profit if sold on Goods, Profit on Flip, and « Gain » at the right of each Deals column's title; a first click orders the list by it, biggest first, a second smallest first, a third back to the list's own order; an arrow beside the header points down or up while the order applies; items without a value (no paid each, no gain) come last; the order applies inside each category and is saved account-wide, for each list on its own.
 
 ## Without TradeSkillMaster
 

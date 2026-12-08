@@ -152,6 +152,28 @@ function Core.sortGoods(rows)
   return rows
 end
 
+-- A profit column's next order on a click: the default order, then biggest first ("desc"), then smallest first ("asc").
+function Core.nextSort(dir)
+  return (dir == nil and "desc") or (dir == "desc" and "asc") or nil
+end
+
+-- The rows ordered by field, "desc" or "asc", as a copy; rows without it last; ties keep the rows' order; no dir: rows.
+function Core.sortBy(rows, field, dir)
+  if not dir then return rows end
+  local out, at = {}, {}
+  for i, r in ipairs(rows) do out[i], at[r] = r, i end
+  table.sort(out, function(a, b)
+    local x, y = a[field], b[field]
+    if (x == nil) ~= (y == nil) then return y == nil end
+    if x ~= nil and x ~= y then
+      if dir == "asc" then return x < y end
+      return x > y
+    end
+    return at[a] < at[b]
+  end)
+  return out
+end
+
 -- The cards, the Deals badge and the "Almost there" strip, over rows already sorted or not.
 function Core.summary(rows)
   local t = { buys = 0, sells = 0, buyCost = 0, buyGain = 0, sellWorth = 0, sellGain = 0, worth = 0, paid = 0,
