@@ -285,4 +285,9 @@ local one = C.flips({ [7] = { 100, 10 } }, { [7] = { 1000, 1 } }, rules, functio
 eq(one.list[1].n, 1, "at least one to buy")
 eq(#C.flips({}, home, rules, statsOf).list, 0, "no Blackwater scan: no flip")
 
+-- TSM group import string: the group path, then the tracked items.
+eq(C.tsmImport({}), nil, "nothing tracked: no import string")
+eq(C.tsmImport({ 2589 }), "group:Selo Stockpile,i:2589", "one item")
+eq(C.tsmImport({ 36908, 2589, 52183 }), "group:Selo Stockpile,i:36908,i:2589,i:52183", "several items")
+
 print(string.format("%d core assertions passed", count))

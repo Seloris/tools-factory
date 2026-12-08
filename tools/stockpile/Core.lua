@@ -248,3 +248,12 @@ function Core.flips(bw, home, rules, stats)
   end)
   return t
 end
+
+-- TradeSkillMaster group import string, in TSM's plain group list format ("group:{path}", then item strings, comma
+-- separated): one item per tracked id; nil when nothing is tracked, as TSM refuses a list without items.
+function Core.tsmImport(ids)
+  if #ids == 0 then return nil end
+  local parts = { "group:Selo Stockpile" }
+  for _, id in ipairs(ids) do parts[#parts + 1] = format("i:%d", id) end
+  return table.concat(parts, ",")
+end

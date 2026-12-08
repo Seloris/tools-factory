@@ -67,6 +67,7 @@ The player who trades auction house goods comes here to know, item by item, when
 
 - **FR-34** — Shift-clicking an item link, or dropping an item on the window, while it is open tracks the item; right-clicking a Goods line stops tracking it; a chat line confirms each.
 - **FR-35** — The tracked items, their prices and targets are saved account-wide, shared by every character; an item tracked before prices existed keeps its target and shows « Set prices ».
+- **FR-76** — On the Deals and Goods tabs, Copy to TSM (disabled with nothing tracked) opens a box over the window holding a TradeSkillMaster group import string for one group, « Selo Stockpile », with every tracked item, already selected so Ctrl+C copies it, and a hint: in TSM, Groups, Import, paste, and to refresh it, delete the old Selo Stockpile group first, as TSM always imports a new group; typing does not change the string, and Escape, Enter or the close button close the box.
 - **FR-36** — With nothing tracked, the Deals and Goods tabs show « Nothing tracked yet » and three steps: track an item, set its prices with Suggest from TSM or by hand, come back for the signals; Check prices is disabled and the footer hints how to track an item.
 
 ## Flip tab

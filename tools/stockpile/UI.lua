@@ -468,6 +468,10 @@ hint:SetWordWrap(true)
 local checkButton = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
 checkButton:SetSize(156, 24)
 checkButton:SetPoint("BOTTOMRIGHT", -16, 10)
+local tsmButton = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+tsmButton:SetSize(156, 24)
+tsmButton:SetPoint("RIGHT", checkButton, "LEFT", -8, 0)
+tsmButton:SetText(L.copyTsm)
 
 -- Data -----------------------------------------------------------------------
 
@@ -810,6 +814,8 @@ function ns.render()
       if r then fillFlipRow(row, r) end
     end
     local p = Scan.running() and scanPct(state.scanning)
+    tsmButton:Hide()
+    hint:SetWidth(W - 32 - 180)
     hint:SetText(state.flipReady and L.hintFlip or L.hintScan)
     checkButton:SetEnabled(state.house ~= nil and not Scan.running())
     checkButton:SetText((Scan.running() and (p and format(L.scanningButton, p) or L.scanningBusy))
@@ -820,6 +826,9 @@ function ns.render()
   hint:SetText((n == 0 and L.hintFirst) or (not tsm and L.hintNoTsm) or (onDeals and L.hintDeals) or L.hintGoods)
   checkButton:SetEnabled(tsm and n > 0)
   checkButton:SetText(tsm and L.checkPrices or L.tsmNeeded)
+  tsmButton:Show()
+  tsmButton:SetEnabled(n > 0)
+  hint:SetWidth(W - 32 - 344)
 end
 
 local function refresh()
@@ -1049,6 +1058,28 @@ saveButton:SetPoint("BOTTOMRIGHT", -16, 14)
 local cancelButton = dlgButton(L.cancel, 110)
 cancelButton:SetPoint("RIGHT", saveButton, "LEFT", -8, 0)
 
+-- Copy to TSM: the TSM group import string, selected for Ctrl+C, over the window like the editor.
+local copyDlg = CreateFrame("Frame", nil, veil, "BackdropTemplate")
+copyDlg:SetSize(500, 104)
+copyDlg:SetPoint("TOP", 0, -56)
+copyDlg:SetBackdrop(dlg:GetBackdrop())
+copyDlg:SetBackdropColor(0.04, 0.04, 0.047, 0.97)
+copyDlg:SetBackdropBorderColor(0.35, 0.29, 0.125, 1)
+local copyTitle = text(copyDlg, "GameFontHighlightLarge")
+copyTitle:SetPoint("TOPLEFT", 16, -14)
+copyTitle:SetText(L.copyTsmTitle)
+local copyClose = CreateFrame("Button", nil, copyDlg, "UIPanelCloseButton")
+copyClose:SetPoint("TOPRIGHT", -4, -4)
+local copyBox = CreateFrame("EditBox", nil, copyDlg, "InputBoxTemplate")
+copyBox:SetSize(462, 20)
+copyBox:SetPoint("TOPLEFT", 22, -42)
+copyBox:SetAutoFocus(false)
+local copyHint = text(copyDlg, "GameFontHighlightSmall")
+copyHint:SetPoint("TOPLEFT", 16, -72)
+copyHint:SetWidth(468)
+copyHint:SetText(L.copyTsmHint)
+copyDlg:Hide()
+
 local editing   -- the row whose bands are open
 
 local function readFields()
@@ -1088,6 +1119,7 @@ end
 
 local function closeEditor()
   for _, box in ipairs(fields) do box:ClearFocus() end
+  copyBox:ClearFocus()
   editing = nil
   veil:Hide()
 end
@@ -1121,6 +1153,8 @@ local function openEditor(r)
   if not (e.buyUnder and e.sellOver) then suggestBands() end
   fields.target:SetText(format("%d", e.target or r.held))
   suggestButton:SetEnabled(Core.suggest(r.market, r.region) ~= nil)
+  copyDlg:Hide()
+  dlg:Show()
   veil:Show()
   updateEditor()
   fields.target:SetFocus()
@@ -1136,6 +1170,34 @@ suggestButton:SetScript("OnClick", suggestBands)
 saveButton:SetScript("OnClick", saveEditor)
 cancelButton:SetScript("OnClick", closeEditor)
 dlgClose:SetScript("OnClick", closeEditor)
+
+-- Built on each opening, so it holds the items tracked now; typing cannot change it.
+local function openCopy()
+  local ids = {}
+  for i, e in ipairs(db.items) do ids[i] = e.id end
+  local s = Core.tsmImport(ids)   -- never nil: the button is disabled with nothing tracked
+  copyBox.value = s
+  copyBox:SetText(s)
+  dlg:Hide()
+  copyDlg:Show()
+  veil:Show()
+  copyBox:SetFocus()
+  copyBox:HighlightText()
+end
+copyBox:SetScript("OnTextChanged", function(self, userInput)
+  if userInput then
+    self:SetText(self.value)
+    self:HighlightText()
+  end
+end)
+copyBox:SetScript("OnEditFocusGained", function(self) self:HighlightText() end)
+copyBox:SetScript("OnMouseUp", copyBox.HighlightText)
+-- A click beside the box gives it its focus back, so Escape still closes it.
+veil:SetScript("OnMouseDown", function() if copyDlg:IsShown() then copyBox:SetFocus() end end)
+copyBox:SetScript("OnEscapePressed", closeEditor)
+copyBox:SetScript("OnEnterPressed", closeEditor)
+copyClose:SetScript("OnClick", closeEditor)
+tsmButton:SetScript("OnClick", openCopy)
 
 function ns.clickRow(r, button)
   if not r then return end

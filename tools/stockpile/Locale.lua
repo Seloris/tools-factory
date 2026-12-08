@@ -63,6 +63,10 @@ ns.L = {
   hintFirst = "Shift-click an item link or drag an item in to track it.",
   hintNoTsm = "Click a line to set its buy price, sell price and target.",
   checkPrices = "Check prices",
+  copyTsm = "Copy to TSM",
+  copyTsmTitle = "TSM group: Selo Stockpile",
+  copyTsmHint = "Press Ctrl+C, then in TSM: Groups, Import, paste. To refresh it, delete the old Selo Stockpile group "
+    .. "in TSM first.",
   tsmNeeded = "TSM needed",
 
   tsmMissing = "|cffff4a4aTradeSkillMaster is not loaded.|r Stockpile reads counts on all your characters and auction "
