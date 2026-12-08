@@ -128,6 +128,15 @@ function Core.row(e)
   return r
 end
 
+-- The quantity typed on a sell card: a whole number from 1, capped by the bags (most); nil when it does not read.
+function Core.sellQty(text, most)
+  local n = tonumber(text or "")
+  if n and n >= 1 and floor(n) == n then return min(n, most) end
+end
+
+-- The quantity to post: the one chosen, else the suggestion.
+function Core.keptQty(kept, post) return kept and kept.n or post end
+
 local RANK = { sell = 1, buy = 2, wait = 3, set = 4, none = 5 }
 
 -- Sell, then Buy, the biggest gain first; then Wait, the nearest first; then Set prices; then no price.
@@ -186,6 +195,25 @@ function Core.fold(rows)
     end
   end
   return items, count
+end
+
+-- A rescan's items, in id order: those of the house's last scan.
+function Core.rescanIds(items)
+  local ids = {}
+  for id in pairs(items) do ids[#ids + 1] = id end
+  table.sort(ids)
+  return ids
+end
+
+-- A batch's search (ids) folded into a rescan's items: each item listed takes its new lowest buyout and quantity, one
+-- no longer listed drops out. Returns how many of the batch are listed.
+function Core.rescanMerge(items, ids, rows)
+  local got, n = Core.fold(rows), 0
+  for _, id in ipairs(ids) do
+    items[id] = got[id]
+    if got[id] then n = n + 1 end
+  end
+  return n
 end
 
 -- Item categories, in display order; an item's comes from its class and subclass (Trade Goods 7 / Herb 9,

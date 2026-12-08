@@ -57,7 +57,7 @@ ns.L = {
   inTheBank = "In the bank",
   elsewhere = "Not in your bags",
 
-  hintDeals = "Buy searches the item on the auction house. Post sells what is in your bags, at price now.\n"
+  hintDeals = "Buy searches the item on the auction house. Post sells what is in your bags, at price now, as many as typed beside it.\n"
     .. "Point at a card for the detail.",
   hintGoods = "Click a line to set its buy price, sell price and target. Shift-click an item link or drag an item in to "
     .. "track it.\nRight-click a line to stop tracking it. Point at a line for the detail.",
@@ -169,4 +169,12 @@ ns.L = {
   stopClosed = "the auction house closed",
   stopNoAnswer = "no answer from the auction house",
   stopReplaced = "another search took its place",
+  stopByYou = "you stopped it",
+  rescan = "Rescan",
+  rescanStop = "Stop",
+  rescanningButton = "Rescan %s/%s",
+  rescanTip = "Rescan searches again, a hundred at a time, the items of this auction house's last scan.",
+  rescanNone = "No scan of this auction house yet: click Scan first.",
+  rescanDone = "Stockpile: %s auction house rescanned, %s items.",
+  rescanStopped = "Stockpile: rescan stopped, %s. The last scan is kept.",
 }

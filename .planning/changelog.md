@@ -3,6 +3,7 @@
 What changed in the application, for someone who reads no spec. One entry per piece of work that reaches the base branch, written by the work's last commit; never edited afterwards. Newest day first, newest entry first under its day. Format: `- {Added|Changed|Fixed} — {one or two sentences from the user's side: what they can now see or do}.`, then ` ([blueprint](blueprints/{file}))` for a blueprint's work.
 
 ## 2026-12-08
+- Added — Stockpile's Flip tab has a Rescan button beside Scan: it searches again only the items of the last scan of the auction house you stand at, with a count and a Stop; and on the Deals tab each sell card has a box to choose how many to post, the rest staying in your bags.
 - Added — Stockpile's lists (Goods, Deals and Flip) now group items under Plants, Elixirs, Misc and Equipment headers showing their item count; click a header to fold or unfold it, and the window remembers it.
 - Added — Stockpile's Copy to TSM button gives a TradeSkillMaster group of all your tracked goods in two steps: press Ctrl+C in the box it opens, then in TSM, Groups, Import, paste; it imports as the group Selo Stockpile (delete the old one first to refresh it).
 - Changed — The game's addon list now shows one collapsible « Selo » line, with « Selo: Volume » and « Selo: Stockpile » nested under it; keep Selo enabled, since the two addons load only with it.

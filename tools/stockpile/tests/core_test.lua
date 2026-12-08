@@ -318,4 +318,33 @@ eq(C.tsmImport({}), nil, "nothing tracked: no import string")
 eq(C.tsmImport({ 2589 }), "group:Selo Stockpile,i:2589", "one item")
 eq(C.tsmImport({ 36908, 2589, 52183 }), "group:Selo Stockpile,i:36908,i:2589,i:52183", "several items")
 
+-- Sell quantity: typed, capped by the bags, kept while the suggestion stands.
+eq(C.sellQty("3", 5), 3, "quantity typed")
+eq(C.sellQty("9", 5), 5, "capped by the bags")
+eq(C.sellQty("5", 5), 5, "all the bags")
+eq(C.sellQty("0", 5), nil, "zero does not read")
+eq(C.sellQty("-2", 5), nil, "negative does not read")
+eq(C.sellQty("2.5", 5), nil, "not whole")
+eq(C.sellQty("", 5), nil, "empty")
+eq(C.sellQty("abc", 5), nil, "garbage")
+eq(C.sellQty(nil, 5), nil, "nil")
+eq(C.keptQty(nil, 7), 7, "nothing chosen: the suggestion")
+eq(C.keptQty({ n = 3, post = 7 }, 7), 3, "chosen: kept")
+
+-- Rescan: the last scan's ids in order; each search refreshes its item or drops it.
+local last = { [30] = { 500, 2 }, [10] = { 100, 1 }, [20] = { 200, 4 } }
+eq(table.concat(C.rescanIds(last), " "), "10 20 30", "rescan ids in order")
+eq(#C.rescanIds({}), 0, "no scan: nothing to rescan")
+local fresh = { [5] = { 1, 1 } }
+local rows = { { itemKey = { itemID = 10 }, minPrice = 90, totalQuantity = 3 },
+  { itemKey = { itemID = 31 }, minPrice = 50, totalQuantity = 1 } }
+eq(C.rescanMerge(fresh, { 10, 20, 30 }, rows), 1, "one of the batch still listed")
+eq(fresh[10][1], 90, "new lowest buyout")
+eq(fresh[10][2], 3, "new quantity listed")
+eq(fresh[20], nil, "no longer listed: dropped out")
+eq(fresh[30], nil, "another item's row is not this one")
+eq(fresh[31], nil, "a row outside the batch is not taken")
+eq(fresh[5][1], 1, "an earlier batch's item stays")
+eq(C.rescanMerge(fresh, { 40 }, {}), 0, "empty answer: none listed")
+
 print(string.format("%d core assertions passed", count))

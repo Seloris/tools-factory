@@ -353,6 +353,21 @@ for i, kind in ipairs({ "buy", "sell" }) do
     d.gain = text(d, "GameFontHighlightSmall", "CENTER")
     d.gain:SetPoint("TOP", d.go, "BOTTOM", 0, -4)
     d.go:SetScript("OnClick", function() ns.act(d.r) end)
+    if kind == "sell" then   -- how many to post, beside Post
+      d.qty:SetPoint("TOPRIGHT", -164, -7)
+      d.box = CreateFrame("EditBox", nil, d, "InputBoxTemplate")
+      d.box:SetSize(36, 18)
+      d.box:SetPoint("RIGHT", d.go, "LEFT", -10, 0)
+      d.box:SetAutoFocus(false)
+      d.box:SetNumeric(true)
+      d.box:SetMaxLetters(5)
+      d.box:SetJustifyH("RIGHT")
+      d.box:SetFontObject(GameFontHighlightSmall)
+      d.box:SetScript("OnTextChanged", function(self, user) if user then ns.typeQty(d.r, self:GetText()) end end)
+      d.box:SetScript("OnEnterPressed", d.box.ClearFocus)
+      d.box:SetScript("OnEscapePressed", d.box.ClearFocus)
+      d.box:SetScript("OnEditFocusLost", function() ns.render() end)
+    end
     d:SetScript("OnEnter", function(self) ns.showTip(self, self.r) end)
     d:SetScript("OnLeave", GameTooltip_Hide)
     d:SetScript("OnReceiveDrag", onDrop)
@@ -507,8 +522,23 @@ local tsmButton = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
 tsmButton:SetSize(156, 24)
 tsmButton:SetPoint("RIGHT", checkButton, "LEFT", -8, 0)
 tsmButton:SetText(L.copyTsm)
+local rescanButton = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")   -- Flip: in Copy to TSM's place
+rescanButton:SetSize(156, 24)
+rescanButton:SetPoint("RIGHT", checkButton, "LEFT", -8, 0)
+rescanButton:SetMotionScriptsWhileDisabled(true)
+rescanButton:SetScript("OnEnter", function(self)
+  GameTooltip:SetOwner(self, "ANCHOR_TOP")
+  GameTooltip:SetText(self.tip, 1, 1, 1, 1, true)
+  GameTooltip:Show()
+end)
+rescanButton:SetScript("OnLeave", GameTooltip_Hide)
+rescanButton:Hide()
 
 -- Data -----------------------------------------------------------------------
+
+-- The quantity typed on a sell card, by item id: { n, post (the suggestion it was typed against) }.
+local chosen = {}
+local isCommodity   -- set with the actions: true when the item posts as a quantity, nil while unknown
 
 local function compute()
   local tsm = Tsm.available()
@@ -518,6 +548,7 @@ local function compute()
     local r = Core.row({ held = d.held, posted = d.posted, bags = d.bags, bank = d.bank, price = d.price, paid = d.paid,
       buyUnder = e.buyUnder, sellOver = e.sellOver, target = e.target })
     r.entry, r.market, r.region, r.lowest = e, d.market, d.region, d.lowest
+    if chosen[e.id] and chosen[e.id].post ~= r.post then chosen[e.id] = nil end   -- the suggestion changed
     list[#list + 1] = r
   end
   state.list, state.sum, state.tsm = Core.sortGoods(list), Core.summary(list), tsm
@@ -580,7 +611,10 @@ local function fillDeal(d, r)
     d.info:SetText(DIM .. format(L.inBags, r.bags) .. (r.bank > 0 and format(L.inBank, r.bank) or "")
       .. (r.paid and format(L.paidEach, money(r.paid)) or "") .. "|r")
     d.meter:Hide()
-    d.go:SetText((r.post > 0 and format(L.post, r.post)) or (r.bank > 0 and L.inTheBank) or L.elsewhere)
+    local n = Core.keptQty(chosen[r.entry.id], r.post)
+    d.box:SetShown(r.post > 0 and isCommodity(r.entry.id) == true)   -- a non-commodity posts one per click
+    if not d.box:HasFocus() then d.box:SetText(format("%d", n)) end
+    d.go:SetText((r.post > 0 and format(L.post, n)) or (r.bank > 0 and L.inTheBank) or L.elsewhere)
     local gain = r.gain and money(r.gain, true)
     d.gain:SetText(gain and signed(r.gain, r.post < r.n and format(L.gainOn, gain, r.n) or gain) or "")
   end
@@ -888,11 +922,18 @@ function ns.render()
   if onFlip then
     fillTable("flip", flip.list, flipRows, flipHeads, flipHeader, fillFlipRow)
     local p = Scan.running() and scanPct(state.scanning)
+    local last, rescanning = state.house and scans()[state.house], Scan.rescanning()
     tsmButton:Hide()
-    hint:SetWidth(W - 32 - 180)
+    rescanButton:Show()
+    rescanButton:SetEnabled(rescanning or (last ~= nil and not Scan.running()))
+    rescanButton:SetText(rescanning and L.rescanStop or L.rescan)
+    rescanButton.tip = (state.house and not last) and L.rescanNone or L.rescanTip
+    hint:SetWidth(W - 32 - 344)
     hint:SetText(state.flipReady and L.hintFlip or L.hintScan)
     checkButton:SetEnabled(state.house ~= nil and not Scan.running())
-    checkButton:SetText((Scan.running() and (p and format(L.scanningButton, p) or L.scanningBusy))
+    checkButton:SetText((rescanning and format(L.rescanningButton, Core.thousands(state.scanned or 0),
+      Core.thousands(state.rescanTotal or 0)))
+      or (Scan.running() and (p and format(L.scanningButton, p) or L.scanningBusy))
       or (state.house and format(L.scanAt, houseName(state.house))) or L.openAnyAH)
     return
   end
@@ -900,6 +941,7 @@ function ns.render()
   hint:SetText((n == 0 and L.hintFirst) or (not tsm and L.hintNoTsm) or (onDeals and L.hintDeals) or L.hintGoods)
   checkButton:SetEnabled(tsm and n > 0)
   checkButton:SetText(tsm and L.checkPrices or L.tsmNeeded)
+  rescanButton:Hide()
   tsmButton:Show()
   tsmButton:SetEnabled(n > 0)
   hint:SetWidth(W - 32 - 344)
@@ -917,12 +959,13 @@ function ns.rulesChanged()
   ns.render()
 end
 
--- Scans the open auction house; only a whole scan replaces the house's last one.
-function ns.scan()
+-- Scans the open auction house, or rescans the items of its last scan (ids); only a whole one replaces the house's last
+-- scan.
+local function scanHouse(ids)
   local house = state.house
   if not house or Scan.running() then return end
-  state.scanning, state.scanned = house, 0
-  Scan.start({
+  state.scanning, state.scanned, state.rescanTotal = house, 0, ids and #ids
+  local handlers = {
     onProgress = function(n)
       state.scanned = n
       ns.render()
@@ -930,15 +973,25 @@ function ns.scan()
     onDone = function(items, n)
       scans()[house] = { time = time(), count = n, items = items }
       wipe(statsCache)
-      chat(format(L.scanDone, houseName(house), Core.thousands(n)))
+      chat(format(ids and L.rescanDone or L.scanDone, houseName(house), Core.thousands(n)))
       refresh()
     end,
     onStop = function(reason)
-      chat(format(L.scanStopped, reason))
+      chat(format(ids and L.rescanStopped or L.scanStopped, reason))
       ns.render()
     end,
-  })
+  }
+  if ids then Scan.rescan(ids, handlers) else Scan.start(handlers) end
   ns.render()
+end
+
+function ns.scan() scanHouse() end
+
+-- Rescan searches the items of the house's last scan, a batch at a time; clicked while it runs, it stops it.
+function ns.rescan()
+  if Scan.rescanning() then return Scan.stop(L.stopByYou) end
+  local last = state.house and scans()[state.house]
+  if last then scanHouse(Core.rescanIds(last.items)) end
 end
 
 -- Actions --------------------------------------------------------------------
@@ -954,6 +1007,18 @@ local function findInBags(itemID)
       if C_Container.GetContainerItemID(bag, slot) == itemID then return ItemLocation:CreateFromBagAndSlot(bag, slot) end
     end
   end
+end
+
+local commodityOf = {}
+isCommodity = function(itemID)
+  if commodityOf[itemID] == nil then
+    local location = findInBags(itemID)
+    local status = location and C_AuctionHouse.GetItemCommodityStatus(location)
+    if status == Enum.ItemCommodityStatus.Commodity or status == Enum.ItemCommodityStatus.Item then
+      commodityOf[itemID] = status == Enum.ItemCommodityStatus.Commodity
+    end
+  end
+  return commodityOf[itemID]
 end
 
 -- Posts at price now, rounded down to whole silver, for 24 hours: duration 3 on WoW Forever, whose durations are 2, 8 and 24 hours.
@@ -974,6 +1039,7 @@ local function post(r, quantity)
     return chat(L.tryAgain)
   end
   chat(format(L.posted, quantity, C_Item.GetItemInfo(r.entry.id) or r.entry.id, money(unit)))
+  return true
 end
 
 local function search(itemID)
@@ -988,11 +1054,19 @@ local function search(itemID)
   end
 end
 
--- A deal's button: Buy searches the item, Post sells what is in the bags, at most the deal's N.
+-- A deal's button: Buy searches the item, Post sells the quantity typed beside it (the deal's N in the bags by default).
 function ns.act(r)
   if not r then return end
   if r.signal == "buy" then return search(r.entry.id) end
-  post(r, r.post)
+  if post(r, Core.keptQty(chosen[r.entry.id], r.post)) then chosen[r.entry.id] = nil end
+end
+
+-- A quantity typed on a sell card is kept while it reads; the box shows the kept one again when left.
+function ns.typeQty(r, typed)
+  local n = r and r.post > 0 and Core.sellQty(typed, r.bags)
+  if not n then return end
+  chosen[r.entry.id] = { n = n, post = r.post }
+  ns.render()
 end
 
 -- A flip line searches its item at the open auction house; not during a scan, whose results the search would replace.
@@ -1289,6 +1363,7 @@ checkButton:SetScript("OnClick", function()
   if state.tab == "flip" then return ns.scan() end
   refresh()
 end)
+rescanButton:SetScript("OnClick", ns.rescan)
 local ageTicker   -- the scans' ages move on while the window is open: no event for that
 f:SetScript("OnShow", function()
   wipe(statsCache)
@@ -1300,6 +1375,7 @@ f:SetScript("OnHide", function()
   if ageTicker then ageTicker:Cancel() end
 end)
 f:SetScript("OnMouseWheel", function(_, delta)
+  for _, d in ipairs(columns.sell.cards) do d.box:ClearFocus() end   -- a scrolled card shows another item
   state.offset = state.offset - delta
   ns.render()
 end)
