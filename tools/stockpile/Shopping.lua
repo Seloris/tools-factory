@@ -1,25 +1,37 @@
 local addonName, ns = ...
-local L, Core = ns.L, ns.Core
+local L, Core, Scan = ns.L, ns.Core, ns.Scan
 local text, fill, itemLabel, chat = ns.ui.text, ns.ui.fill, ns.ui.itemLabel, ns.ui.chat
 local format, floor, max, min = string.format, math.floor, math.max, math.min
 local money = Core.money
 
--- The shopping list: flips ticked on the Flip tab, ticked off by the purchases, mailed to the alt.
-local W, H, ROW_H, ROWS = 380, 466, 22, 10
+-- The flip window: the flips ticked on the Flip tab, in five steps: 1 Buy at Blackwater, 2 Collect the mail, 3 Send to
+-- the alt, 4 Receive on the alt, 5 Sell at the faction's auction house.
+local W, H, ROW_H, ROWS = 460, 430, 22, 8
 local PER_MAIL = ATTACHMENTS_MAX_SEND or 12
-local DIM, ORANGE, GREEN, GREY = "|cffa8a8a8", "|cffffb400", "|cff3fe03f", "|cff808080"
-local GROUP = "Selo Shopping"
+local DIM, ORANGE, GREEN, GREY, RED = "|cffa8a8a8", "|cffffb400", "|cff3fe03f", "|cff808080", "|cffff4a4a"
+local DASH = GREY .. "—|r"
+local CANCEL_POPUP = "SELO_STOCKPILE_CANCEL_FLIP"
 
-local db   -- StockpileDB.shopping: { lines (Core's list lines), alt, point, size = { w, h } }
-local state = { offset = 0 }   -- mailbox: the mailbox is open; sending: the mail being filled, then sent
+local db   -- StockpileDB.shopping: Core's flip { lines, step, base }, plus alt and point
+-- mailbox: the mailbox is open; sending: the mail being filled, then sent; sel: the line clicked; reading: the item whose
+-- lowest price Sell is reading; posts: the flip's posts waiting for the auction house's confirmation, oldest first
+local state = { offset = 0, posts = {} }
 local shop = {}
 ns.shop = shop
 
-function shop.has(id) return db ~= nil and Core.listFind(db.lines, id) ~= nil end
-function shop.count() return db and #db.lines or 0 end
+function shop.active() return db ~= nil and db.step ~= nil end
 
 local function itemName(id) return C_Item.GetItemInfo(id) or ("item:" .. id) end
 local function itemLink(id) return select(2, C_Item.GetItemInfo(id)) or itemLabel(id) end
+local function have(id) return C_Item.GetItemCount(id) end   -- in the bags
+local function faction() return UnitFactionGroup("player") end
+local function atFactionHouse() return ns.house() == faction() end
+
+-- The character is the alt: its name, without case and realm.
+local function isAlt()
+  local alt = db.alt and strsplit("-", db.alt)
+  return alt ~= nil and alt:lower() == (UnitName("player") or ""):lower()
+end
 
 -- Window -------------------------------------------------------------------
 
@@ -46,85 +58,93 @@ tinsert(UISpecialFrames, "SeloStockpileListFrame")
 
 local title = text(w, "GameFontNormalLarge")
 title:SetPoint("TOPLEFT", 12, -10)
-title:SetText(L.listTitle)
+title:SetText(L.flipTitle)
 local close = CreateFrame("Button", nil, w, "UIPanelCloseButton")
 close:SetPoint("TOPRIGHT", -2, -2)
-local depthButton = CreateFrame("Button", nil, w, "UIPanelButtonTemplate")
+local depthButton = CreateFrame("Button", nil, w, "UIPanelButtonTemplate")   -- Buy step only
 depthButton:SetSize(130, 22)
 depthButton:SetPoint("TOPRIGHT", -32, -6)
 depthButton:SetText(L.readDepth)
 
--- Top card: what is left to buy.
-local prog = CreateFrame("Frame", nil, w)
-prog:SetPoint("TOPLEFT", 12, -34)
-prog:SetPoint("TOPRIGHT", -12, -34)
-prog:SetHeight(46)
-fill(prog, "BACKGROUND", 1, 1, 1, 0.06):SetAllPoints()
-local progEdge = fill(prog, "ARTWORK", 0.25, 0.88, 0.25)
-progEdge:SetPoint("TOPLEFT")
-progEdge:SetPoint("BOTTOMLEFT")
-progEdge:SetWidth(2)
-local progBig = text(prog, "GameFontHighlight")
-progBig:SetPoint("TOPLEFT", 10, -6)
-progBig:SetPoint("TOPRIGHT", -10, -6)
-local barBg = fill(prog, "ARTWORK", 0.16, 0.16, 0.16)
-barBg:SetPoint("TOPLEFT", 10, -23)
-barBg:SetPoint("TOPRIGHT", -10, -23)
+-- The five steps: done in green, the current one underlined in gold.
+local steps = {}
+for i = 1, 5 do
+  local s = CreateFrame("Frame", nil, w)
+  s:SetHeight(18)
+  s.bg = fill(s, "BACKGROUND", 1, 1, 1, 0.05)
+  s.bg:SetAllPoints()
+  s.line = fill(s, "ARTWORK", 0.2, 0.2, 0.2)
+  s.line:SetPoint("BOTTOMLEFT")
+  s.line:SetPoint("BOTTOMRIGHT")
+  s.line:SetHeight(2)
+  s.label = text(s, "GameFontHighlightSmall", "CENTER")
+  s.label:SetPoint("CENTER", 0, 1)
+  s.label:SetText(L.stepNames[i])
+  steps[i] = s
+end
+local function placeSteps(width)
+  local stepW = (width - 24 - 8) / 5
+  for i, s in ipairs(steps) do
+    s:SetWidth(stepW)
+    s:SetPoint("TOPLEFT", 12 + (i - 1) * (stepW + 2), -36)
+  end
+end
+placeSteps(W)
+
+-- The card: what to do at this step, and how far it is.
+local card = CreateFrame("Frame", nil, w)
+card:SetPoint("TOPLEFT", 12, -60)
+card:SetPoint("TOPRIGHT", -12, -60)
+card:SetHeight(58)
+fill(card, "BACKGROUND", 1, 1, 1, 0.06):SetAllPoints()
+local cardEdge = fill(card, "ARTWORK", 1, 0.82, 0)
+cardEdge:SetPoint("TOPLEFT")
+cardEdge:SetPoint("BOTTOMLEFT")
+cardEdge:SetWidth(2)
+local cardBig = text(card, "GameFontHighlight")
+cardBig:SetPoint("TOPLEFT", 10, -6)
+cardBig:SetPoint("TOPRIGHT", -10, -6)
+local cardDo = text(card, "GameFontHighlightSmall")
+cardDo:SetPoint("TOPLEFT", 10, -22)
+cardDo:SetPoint("TOPRIGHT", -10, -22)
+local barBg = fill(card, "ARTWORK", 0.16, 0.16, 0.16)
+barBg:SetPoint("TOPLEFT", 10, -36)
+barBg:SetPoint("TOPRIGHT", -10, -36)
 barBg:SetHeight(4)
-local bar = fill(prog, "OVERLAY", 0.25, 0.88, 0.25)
+local bar = fill(card, "OVERLAY", 0.25, 0.88, 0.25)
 bar:SetPoint("TOPLEFT", barBg)
 bar:SetHeight(4)
-local progNote = text(prog, "GameFontHighlightSmall")
-progNote:SetPoint("TOPLEFT", 10, -31)
-progNote:SetPoint("TOPRIGHT", -10, -31)
+local cardCount = text(card, "GameFontHighlightSmall")
+cardCount:SetPoint("TOPLEFT", 10, -44)
+cardCount:SetPoint("TOPRIGHT", -10, -44)
 
--- Lines: item, bought / quantity to buy (typed), max each; the bought ones under a separator. The columns after the
--- item's sit from the line's right edge: the item name takes the width the window gains.
-local BOUGHT_X, QTY_X, MAX_X = 186 - (W - 24), 244 - (W - 24), 276 - (W - 24)
+-- Lines: item, then the step's two figures, and Sell at the Sell step. The columns after the item's sit from the line's
+-- right edge: the item name takes the width the window gains.
+local A_X, B_X, GO_X = 228 - (W - 24), 306 - (W - 24), 390 - (W - 24)
 local cols = CreateFrame("Frame", nil, w)
-cols:SetPoint("TOPLEFT", 12, -84)
-cols:SetPoint("TOPRIGHT", -12, -84)
+cols:SetPoint("TOPLEFT", 12, -124)
+cols:SetPoint("TOPRIGHT", -12, -124)
 cols:SetHeight(14)
 local colItem = text(cols, "GameFontDisableSmall")
 colItem:SetPoint("LEFT", 40, 0)
 colItem:SetText(L.colItem:upper())
-for _, c in ipairs({ { L.colBought, BOUGHT_X, 90 }, { L.colMax, MAX_X, 80 } }) do
-  local h = text(cols, "GameFontDisableSmall", "RIGHT")
-  h:SetPoint("LEFT", cols, "RIGHT", c[2], 0)
-  h:SetWidth(c[3])
-  h:SetText(c[1]:upper())
-end
-
-local changed   -- set below: saves nothing (the list is the saved table), re-renders both windows
-
-local function openMenu(row)
-  local line = row.line
-  MenuUtil.CreateContextMenu(row, function(_, root)
-    root:CreateTitle(itemName(line.id))
-    root:CreateButton(L.markBought, function() Core.listMarkBought(line); changed() end)
-    root:CreateButton(L.removeLine, function() Core.listRemove(db.lines, line.id); changed() end)
-  end)
-end
-
--- The quantity to buy typed in a line: a whole number from 1, else the box shows the line's quantity again. The line is
--- the one the box held when it took the focus: a render meanwhile (a purchase, the wheel) may give the row another.
-local function applyQty(box)
-  local line = box.line
-  box.line = nil
-  if line and not Core.listSetQty(line, box:GetText()) then box:SetText(format("%d", line.n)) end
-  changed()
-end
+local colA = text(cols, "GameFontDisableSmall", "RIGHT")
+colA:SetPoint("LEFT", cols, "RIGHT", A_X, 0)
+colA:SetWidth(72)
+local colB = text(cols, "GameFontDisableSmall", "RIGHT")
+colB:SetPoint("LEFT", cols, "RIGHT", B_X, 0)
+colB:SetWidth(80)
 
 -- rowsShown follows the window's height (OnSizeChanged); the lines are made as they are first needed.
 local rows, rowsShown = {}, ROWS
 local function newRow(i)
   local row = CreateFrame("Button", nil, w)
   row:SetHeight(ROW_H)
-  row:SetPoint("TOPLEFT", 12, -100 - (i - 1) * ROW_H)
-  row:SetPoint("TOPRIGHT", -12, -100 - (i - 1) * ROW_H)
-  row:RegisterForClicks("RightButtonUp")
-  row.hl = fill(row, "HIGHLIGHT", 1, 1, 1, 0.05)
-  row.hl:SetAllPoints()
+  row:SetPoint("TOPLEFT", 12, -140 - (i - 1) * ROW_H)
+  row:SetPoint("TOPRIGHT", -12, -140 - (i - 1) * ROW_H)
+  fill(row, "HIGHLIGHT", 1, 1, 1, 0.05):SetAllPoints()
+  row.sel = fill(row, "BACKGROUND", 1, 0.82, 0, 0.10)
+  row.sel:SetAllPoints()
   row.tick = row:CreateTexture(nil, "ARTWORK")
   row.tick:SetSize(14, 14)
   row.tick:SetPoint("LEFT", 1, 0)
@@ -134,38 +154,23 @@ local function newRow(i)
   row.icon:SetPoint("LEFT", 20, 0)
   row.name = text(row, "GameFontHighlight")
   row.name:SetPoint("LEFT", 40, 0)
-  row.name:SetPoint("RIGHT", row, "RIGHT", BOUGHT_X, 0)
-  row.strike = fill(row, "OVERLAY", 0.5, 0.5, 0.5)
-  row.strike:SetHeight(1)
-  row.strike:SetPoint("LEFT", row.name, "LEFT", 0, 0)
-  row.bought = text(row, "GameFontHighlight", "RIGHT")
-  row.bought:SetPoint("LEFT", row, "RIGHT", BOUGHT_X, 0)
-  row.bought:SetWidth(QTY_X - BOUGHT_X - 6)
-  row.qty = CreateFrame("EditBox", nil, row, "InputBoxTemplate")
-  row.qty:SetSize(28, 18)
-  row.qty:SetPoint("LEFT", row, "RIGHT", QTY_X + 4, 0)
-  row.qty:SetAutoFocus(false)
-  row.qty:SetNumeric(true)
-  row.qty:SetMaxLetters(5)
-  row.qty:SetJustifyH("RIGHT")
-  row.qty:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
-  row.qty:SetScript("OnEscapePressed", function(self)
-    if self.line then self:SetText(format("%d", self.line.n)) end
-    self:ClearFocus()
+  row.name:SetPoint("RIGHT", row, "RIGHT", A_X - 6, 0)
+  row.a = text(row, "GameFontHighlight", "RIGHT")
+  row.a:SetPoint("LEFT", row, "RIGHT", A_X, 0)
+  row.a:SetWidth(72)
+  row.b = text(row, "GameFontHighlightSmall", "RIGHT")
+  row.b:SetPoint("LEFT", row, "RIGHT", B_X, 0)
+  row.b:SetWidth(80)
+  row.go = CreateFrame("Button", nil, row, "UIPanelButtonTemplate")
+  row.go:SetSize(-GO_X, 20)
+  row.go:SetPoint("LEFT", row, "RIGHT", GO_X, 0)
+  row.go:SetScript("OnClick", function() shop.sell(row.line) end)
+  row:SetScript("OnClick", function(self)
+    if not (self.line and db.step == 1) then return end
+    state.sel = self.line.id
+    ns.flipClick({ id = self.line.id })
+    shop.render()
   end)
-  row.qty:SetScript("OnEditFocusGained", function(self) self.line = row.line end)
-  row.qty:SetScript("OnEditFocusLost", applyQty)
-  row.max = text(row, "GameFontHighlightSmall", "RIGHT")
-  row.max:SetPoint("LEFT", row, "RIGHT", MAX_X, 0)
-  row.max:SetWidth(80)
-  row.sep = text(row, "GameFontDisableSmall")
-  row.sep:SetPoint("BOTTOMLEFT", 0, 3)
-  row.sep:SetText(L.listBoughtSep:upper())
-  row.sepLine = fill(row, "ARTWORK", 0.16, 0.16, 0.16)
-  row.sepLine:SetPoint("TOPLEFT")
-  row.sepLine:SetPoint("TOPRIGHT")
-  row.sepLine:SetHeight(1)
-  row:SetScript("OnClick", function(self) if self.line then openMenu(self) end end)
   row:SetScript("OnEnter", function(self)
     if not self.line then return end
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
@@ -182,67 +187,78 @@ empty:SetPoint("TOPRIGHT", -12, -40)
 empty:SetHeight(120)
 local emptyTitle = text(empty, "GameFontNormalLarge", "CENTER")
 emptyTitle:SetPoint("TOP", 0, -24)
-emptyTitle:SetText(L.listEmptyTitle)
+emptyTitle:SetText(L.noFlipGoing)
 local emptyText = text(empty, "GameFontHighlight", "CENTER")
 emptyText:SetPoint("TOP", emptyTitle, "BOTTOM", 0, -8)
 emptyText:SetWidth(W - 60)
 emptyText:SetWordWrap(true)
-emptyText:SetText(L.listEmptyText)
+emptyText:SetText(L.noFlipGoingText)
 
-local hint = text(w, "GameFontDisableSmall")
-hint:SetPoint("TOPLEFT", w, "BOTTOMLEFT", 12, H - 326)   -- this and the alt's line: from the bottom, under the lines
-hint:SetPoint("TOPRIGHT", w, "BOTTOMRIGHT", -12, H - 326)
-hint:SetWordWrap(true)
-hint:SetText(L.listHint)
-
--- The alt who sells at home, and the mail.
-local altLine = fill(w, "ARTWORK", 0.2, 0.2, 0.2)
-altLine:SetPoint("TOPLEFT", w, "BOTTOMLEFT", 12, H - 354)
-altLine:SetPoint("TOPRIGHT", w, "BOTTOMRIGHT", -12, H - 354)
+-- Send step: the alt who sells at home, and the mail.
+local mailPanel = CreateFrame("Frame", nil, w)
+mailPanel:SetPoint("TOPLEFT", w, "BOTTOMLEFT", 12, H - 320)   -- from the bottom, under the lines
+mailPanel:SetPoint("TOPRIGHT", w, "BOTTOMRIGHT", -12, H - 320)
+mailPanel:SetHeight(44)
+local altLine = fill(mailPanel, "ARTWORK", 0.2, 0.2, 0.2)
+altLine:SetPoint("TOPLEFT")
+altLine:SetPoint("TOPRIGHT")
 altLine:SetHeight(1)
-local altLabel = text(w, "GameFontDisableSmall")
-altLabel:SetPoint("TOPLEFT", w, "BOTTOMLEFT", 12, H - 368)
+local altLabel = text(mailPanel, "GameFontDisableSmall")
+altLabel:SetPoint("TOPLEFT", 0, -14)
 altLabel:SetText(L.altLabel)
-local altBox = CreateFrame("EditBox", nil, w, "InputBoxTemplate")
+local altBox = CreateFrame("EditBox", nil, mailPanel, "InputBoxTemplate")
 altBox:SetSize(110, 20)
 altBox:SetPoint("LEFT", altLabel, "RIGHT", 10, 0)
 altBox:SetAutoFocus(false)
 altBox:SetMaxLetters(48)
 altBox:SetScript("OnEnterPressed", altBox.ClearFocus)
 altBox:SetScript("OnEscapePressed", altBox.ClearFocus)
-local sendButton = CreateFrame("Button", nil, w, "UIPanelButtonTemplate")
+local sendButton = CreateFrame("Button", nil, mailPanel, "UIPanelButtonTemplate")
 sendButton:SetSize(180, 22)
-sendButton:SetPoint("TOPRIGHT", w, "BOTTOMRIGHT", -12, H - 362)
-local mailNote = text(w, "GameFontHighlightSmall")
-mailNote:SetPoint("TOPLEFT", w, "BOTTOMLEFT", 12, H - 390)
-mailNote:SetPoint("TOPRIGHT", w, "BOTTOMRIGHT", -12, H - 390)
+sendButton:SetPoint("TOPRIGHT", 0, -8)
+local mailNote = text(mailPanel, "GameFontHighlightSmall")
+mailNote:SetPoint("TOPLEFT", 0, -34)
+mailNote:SetPoint("TOPRIGHT", 0, -34)
 mailNote:SetWordWrap(true)
 
+-- Footer: what the step's button does, Cancel flip, and the step's button.
 local footLine = fill(w, "ARTWORK", 0.2, 0.2, 0.2)
 footLine:SetPoint("BOTTOMLEFT", 12, 40)
 footLine:SetPoint("BOTTOMRIGHT", -12, 40)
 footLine:SetHeight(1)
-local function footButton(label, width)
-  local b = CreateFrame("Button", nil, w, "UIPanelButtonTemplate")
-  b:SetSize(width, 22)
-  b:SetText(label)
-  return b
-end
-local copyButton = footButton(L.copyTsm, 110)
-copyButton:SetPoint("BOTTOMLEFT", 12, 10)
-local clearAllButton = footButton(L.clearAll, 90)
-clearAllButton:SetPoint("BOTTOMRIGHT", -18, 10)   -- clear of the resize grip
-local clearBoughtButton = footButton(L.clearBought, 104)
-clearBoughtButton:SetPoint("RIGHT", clearAllButton, "LEFT", -6, 0)
+local mainButton = CreateFrame("Button", nil, w, "UIPanelButtonTemplate")
+mainButton:SetSize(110, 22)
+mainButton:SetPoint("BOTTOMRIGHT", -18, 10)   -- clear of the resize grip
+local cancelButton = CreateFrame("Button", nil, w, "UIPanelButtonTemplate")
+cancelButton:SetSize(96, 22)
+cancelButton:SetText(L.cancelFlip)
+local footHint = text(w, "GameFontDisableSmall")
+footHint:SetPoint("BOTTOMLEFT", 12, 10)
+footHint:SetPoint("RIGHT", cancelButton, "LEFT", -8, 0)
+footHint:SetHeight(24)
+footHint:SetWordWrap(true)
 
--- Copy to TSM: the group import string over the list.
-local copy = ns.ui.newCopyDialog(w, W - 16, L.copyListTitle, L.copyListHint)
-copy:SetPoint("TOP", 0, -34)
-copy:SetFrameStrata("DIALOG")   -- over the lines' quantity boxes
-copyButton:SetScript("OnClick", function()
-  local ids = {}
-  for i, line in ipairs(db.lines) do ids[i] = line.id end
-  copy.open(Core.tsmImport(ids, GROUP))   -- never nil: the button is disabled on an empty list
+local changed   -- set below: saves nothing (the flip is the saved table), re-renders both windows
+
+-- Cancel flip asks first; confirmed, the flip ends and nothing is sold or sent back.
+StaticPopupDialogs[CANCEL_POPUP] = {
+  text = L.cancelAsk, button1 = L.cancelFlip, button2 = L.keepGoing,
+  OnAccept = function() Core.flipCancel(db); changed() end,
+  timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
+}
+cancelButton:SetScript("OnClick", function()
+  local n = 0
+  for _, line in ipairs(db.lines) do n = n + line.bought end
+  StaticPopup_Show(CANCEL_POPUP, n)
+end)
+
+-- Done buying, Next, or New flip once done.
+mainButton:SetScript("OnClick", function()
+  if db.step == 1 then Core.flipDoneBuying(db)
+  elseif db.step == 2 then Core.flipCollected(db, have)
+  elseif db.step == 6 then Core.flipCancel(db) end
+  state.offset, state.sel = 0, nil
+  changed()
 end)
 
 -- Read price depth: the Blackwater depth of the lines still to buy, then each takes how many its flip now says to buy.
@@ -261,9 +277,156 @@ depthButton:SetScript("OnClick", function()
   end)
 end)
 
+-- Recap: the Sell step's price, read at the click, before posting ---------------
+
+local recap = CreateFrame("Frame", nil, w, "BackdropTemplate")
+recap:SetSize(340, 236)
+recap:SetPoint("TOPLEFT", w, "TOPRIGHT", 8, -40)
+recap:SetFrameStrata("DIALOG")
+recap:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8x8", edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = 1 })
+recap:SetBackdropColor(0.04, 0.04, 0.055, 0.97)
+recap:SetBackdropBorderColor(0.35, 0.35, 0.42, 1)
+recap:EnableMouse(true)
+recap:Hide()
+local recapTitle = text(recap, "GameFontNormalLarge")
+recapTitle:SetPoint("TOPLEFT", 12, -10)
+recapTitle:SetWidth(316)
+local kv = {}
+local function recapRow(key, label, y)
+  local k = text(recap, "GameFontHighlightSmall")
+  k:SetPoint("TOPLEFT", 12, y)
+  k:SetTextColor(0.66, 0.66, 0.66)
+  k:SetText(label)
+  local v = text(recap, "GameFontHighlightSmall", "RIGHT")
+  v:SetPoint("TOPRIGHT", -12, y)
+  v:SetWidth(150)
+  kv[key] = { k = k, v = v }
+end
+recapRow("qty", L.recapQty, -36)
+recapRow("lowest", L.recapLowest, -56)
+recapRow("price", "", -76)
+recapRow("duration", L.recapDuration, -96)
+recapRow("worth", L.recapWorth, -120)
+recapRow("profit", L.recapProfit, -140)
+kv.duration.v:SetText(L.recapHours)
+local recapLine = fill(recap, "ARTWORK", 0.2, 0.2, 0.2)
+recapLine:SetPoint("TOPLEFT", 12, -114)
+recapLine:SetPoint("TOPRIGHT", -12, -114)
+recapLine:SetHeight(1)
+local function recapBox(anchor, width)
+  local box = CreateFrame("EditBox", nil, recap, "InputBoxTemplate")
+  box:SetSize(width, 16)
+  box:SetPoint("RIGHT", anchor, "RIGHT", 0, 0)
+  box:SetAutoFocus(false)
+  box:SetJustifyH("RIGHT")
+  box:SetFontObject(GameFontHighlightSmall)
+  box:SetScript("OnEnterPressed", box.ClearFocus)
+  box:SetScript("OnEscapePressed", box.ClearFocus)
+  return box
+end
+local qtyBox = recapBox(kv.qty.v, 46)
+qtyBox:SetNumeric(true)
+qtyBox:SetMaxLetters(5)
+local priceBox = recapBox(kv.price.v, 110)
+local recapWarn = text(recap, "GameFontHighlightSmall")
+recapWarn:SetPoint("TOPLEFT", 12, -160)
+recapWarn:SetWidth(316)
+recapWarn:SetWordWrap(true)
+recapWarn:SetTextColor(1, 0.29, 0.29)
+local recapHelp = text(recap, "GameFontHighlightSmall")
+recapHelp:SetPoint("TOPLEFT", 12, -188)
+recapHelp:SetWidth(316)
+recapHelp:SetWordWrap(true)
+recapHelp:SetText(L.recapHelp)
+local postButton = CreateFrame("Button", nil, recap, "UIPanelButtonTemplate")
+postButton:SetSize(110, 22)
+postButton:SetPoint("BOTTOMRIGHT", -12, 10)
+local recapCancel = CreateFrame("Button", nil, recap, "UIPanelButtonTemplate")
+recapCancel:SetSize(90, 22)
+recapCancel:SetPoint("RIGHT", postButton, "LEFT", -6, 0)
+recapCancel:SetText(L.cancel)
+recapCancel:SetScript("OnClick", function() recap:Hide() end)
+
+-- The quantity typed (1 to what is left), the price typed: what it brings after the cut and the profit on what was paid.
+local function recapRead()
+  local line = recap.line
+  local left = line.received - line.posted
+  local qty = Core.batchQty(qtyBox:GetText())
+  qty = qty and min(qty, left)
+  local unit = Core.parseMoney(priceBox:GetText())
+  if unit and unit < 1 then unit = nil end
+  return qty, unit and Core.flipPrice(unit, ns.isCommodity(line.id) == true)   -- a commodity in whole silver
+end
+
+local function updateRecap()
+  local qty, unit = recapRead()
+  local worth, profit
+  if qty and unit then worth, profit = Core.recap(qty, unit, Core.paidEach(recap.line)) end
+  kv.worth.v:SetText(worth and money(worth) or DASH)
+  kv.profit.v:SetText(profit and ((profit >= 0 and GREEN or RED) .. money(profit, true) .. "|r") or DASH)
+  local loss = profit and profit < 0
+  recapWarn:SetText(loss and format(L.recapLoss, money(-profit)) or "")
+  postButton:SetText(loss and L.postAnyway or L.postBtn)
+  postButton:SetEnabled(qty ~= nil and unit ~= nil)
+end
+qtyBox:SetScript("OnTextChanged", updateRecap)
+priceBox:SetScript("OnTextChanged", updateRecap)
+
+-- lowest: read just now at this auction house, nil when nothing is listed (the price is then typed).
+local function openRecap(line, lowest)
+  local undercut = StockpileDB.flipRules.undercut
+  recap.line = line
+  recapTitle:SetText(format(L.recapTitle, itemLabel(line.id)))
+  kv.lowest.v:SetText(lowest and money(lowest) or GREY .. L.recapNone .. "|r")
+  kv.price.k:SetText(format(L.recapPrice, Core.moneyText(undercut)))
+  qtyBox:SetText(format("%d", line.received - line.posted))
+  priceBox:SetText(lowest and Core.moneyText(Core.flipUndercut(lowest, undercut, ns.isCommodity(line.id) == true)) or "")
+  recap:Show()
+  updateRecap()
+end
+
+postButton:SetScript("OnClick", function()
+  local line = recap.line
+  local qty, unit = recapRead()
+  if not (line and qty and unit) then return end
+  local n = ns.postAt(line.id, qty, unit)
+  if not n then return end
+  -- counted once the auction house confirms the auction (AUCTION_HOUSE_AUCTION_CREATED), so a refused post is not
+  state.posts[#state.posts + 1] = { id = line.id, n = n, at = GetTime() }
+  recap:Hide()
+  changed()
+end)
+
+-- A confirmed auction counts the oldest flip post waiting, those older than POST_WAIT seconds dropped (refused).
+-- shortcut: a Deals post confirmed while a flip post waits would count for the flip; match the auction's item if it
+-- ever matters.
+local POST_WAIT = 10
+local function auctionCreated()
+  local now = GetTime()
+  while state.posts[1] and now - state.posts[1].at > POST_WAIT do table.remove(state.posts, 1) end
+  local p = table.remove(state.posts, 1)
+  if not p then return end
+  Core.flipPosted(db, p.id, p.n)
+  changed()
+end
+
+-- Sell reads the lowest price at this auction house now, then opens the recap.
+function shop.sell(line)
+  if not line or state.reading then return end
+  if Scan.running() then return chat(L.sellBusy) end
+  recap:Hide()
+  state.reading = line.id
+  shop.render()
+  ns.lowestNow(line.id, function(lowest, stopped)
+    state.reading = nil
+    if not stopped and db.step == 5 and atFactionHouse() and Core.listFind(db.lines, line.id) then openRecap(line, lowest) end
+    shop.render()
+  end)
+end
+
 -- Mail -----------------------------------------------------------------------
 
--- The listed items in the bags that can be mailed: { [id] = { { bag, slot, count }, ... } }.
+-- The flip's items in the bags that can be mailed: { [id] = { { bag, slot, count }, ... } }.
 local function bagStacks()
   local listed, stacks = {}, {}
   for _, line in ipairs(db.lines) do listed[line.id] = true end
@@ -314,7 +477,7 @@ local function step()
 end
 
 local function send()
-  if not (state.mailbox and db.alt) or state.sending then return end
+  if not (state.mailbox and db.alt and db.step == 3) or state.sending then return end
   if GetCursorInfo() then return chat(L.mailBusy) end
   local plan = Core.mailPlan(db.lines, bagStacks(), PER_MAIL)
   if #plan.list == 0 then return end
@@ -323,16 +486,18 @@ local function send()
   local q = { list = plan.list, i = 1, to = db.alt }
   state.sending = q
   changed()
-  -- shortcut: a mail whose slot or answer never comes is dropped after SEND_TIMEOUT; a mail that left meanwhile is not
-  -- counted (its items would be owed again), check in game whether MAIL_SEND_SUCCESS can come that late.
+  -- A mail whose slots never fill is dropped after SEND_TIMEOUT; once SendMail is called, only MAIL_SEND_SUCCESS or
+  -- MAIL_FAILED end it, so a late success still counts.
+  -- shortcut: a mail sent with neither answer keeps Send busy until /reload.
   C_Timer.After(SEND_TIMEOUT, function()
-    if state.sending == q then stopSending(L.mailFailed, true) end
+    if state.sending == q and not q.mailing then stopSending(L.mailFailed, true) end
   end)
   step()
 end
 sendButton:SetScript("OnClick", send)
 
--- Only once the mail is gone are its items counted as sent, so a failed mail is sent again on the next click.
+-- Only once the mail is gone are its items counted as sent, so a failed mail is sent again on the next click; once all
+-- is sent, the flip goes on to Receive.
 local function mailSent()
   local q = state.sending
   local counts, order = {}, {}
@@ -342,6 +507,7 @@ local function mailSent()
     if not counts[a.id] then order[#order + 1] = a.id end
     counts[a.id] = (counts[a.id] or 0) + a.count
   end
+  Core.flipAdvance(db)
   local parts = {}
   for i, id in ipairs(order) do parts[i] = format("%d %s", counts[id], itemLink(id)) end
   stopSending(format(L.sentChat, q.to, table.concat(parts, ", ")))
@@ -349,89 +515,136 @@ end
 
 -- Render ---------------------------------------------------------------------
 
-local function fillLine(row, line)
-  local done = Core.listDone(line)
+local COLS = { { L.colBuyBought, L.colMax }, { L.colInBags, L.colBuyBought }, { L.colToSend, L.colSent },
+  { L.colReceived, L.colSent }, { L.colToSell, L.colPaid } }
+
+local function fillLine(row, e, done)
+  local line, s = e.line, db.step
   row.line = line
   row.tick:SetShown(done)
+  row.sel:SetShown((s == 1 and state.sel == line.id) or state.reading == line.id)
   row.icon:SetTexture(C_Item.GetItemIconByID(line.id))
   row.name:SetText(done and (GREY .. itemName(line.id) .. "|r") or itemLabel(line.id))
-  row.strike:SetShown(done)
-  row.strike:SetWidth(min(row.name:GetStringWidth(), w:GetWidth() - 24 + BOUGHT_X - 40))   -- the name's width
-  local b = format("%d", line.bought)
-  row.bought:SetText((done and GREEN .. b .. "|r" or line.bought > 0 and ORANGE .. b .. "|r" or b) .. " /")
-  if not row.qty:HasFocus() then row.qty:SetText(format("%d", line.n)) end
-  row.max:SetText(money(line.max))
-  row.max:SetAlpha(done and 0.55 or 1)
-end
-
-local function showLineParts(row, on)
-  for _, part in ipairs({ row.icon, row.name, row.bought, row.qty, row.max, row.hl }) do part:SetShown(on) end
-  if not on then row.tick:Hide(); row.strike:Hide() end
-  row.sep:SetShown(not on)
-  row.sepLine:SetShown(not on)
-end
-
-local function fillCard(s, n)
-  if s.bought == 0 then
-    progBig:SetText(format(L.listToBuy, s.left, n))
-    progNote:SetText(DIM .. format(L.listUpTo, money(s.maxLeft)) .. "|r")
-  elseif #s.open == 0 then
-    progBig:SetText(format(L.listAllBought, s.bought, n))
-    progNote:SetText(DIM .. format(L.listSpent, money(s.spent)) .. "|r")
+  if s == 1 then
+    local b = format("%d", e.a)
+    row.a:SetText((done and GREEN .. b .. "|r" or e.a > 0 and ORANGE .. b .. "|r" or b) .. format(" / %d", e.b))
+    row.b:SetText(money(line.max))
+  elseif s >= 5 then
+    row.a:SetText(done and format(L.postedTag, line.posted) or format("%d", e.a))
+    row.b:SetText(e.b and money(e.b) or DASH)
   else
-    local parts = {}
-    for i, line in ipairs(s.open) do parts[i] = format(L.listLeftItem, line.n - line.bought, itemLabel(line.id)) end
-    progBig:SetText(L.listLeft .. table.concat(parts, ", "))
-    progNote:SetText(DIM .. format(L.listSpentLeft, money(s.spent), money(s.maxLeft)) .. "|r")
+    row.a:SetText(((s == 2 or s == 4) and e.a > 0 and not done) and ORANGE .. format("%d", e.a) .. "|r" or format("%d", e.a))
+    row.b:SetText(format("%d", e.b))
   end
-  bar:SetWidth(max(1, (w:GetWidth() - 44) * s.got / s.items))
+  row.b:SetAlpha(done and 0.55 or 1)
+  row.go:SetShown(s == 5 and not done)
+  if s == 5 and not done then
+    row.go:SetText(state.reading == line.id and L.reading or L.sell)
+    row.go:SetEnabled(atFactionHouse() and not Scan.running() and not state.reading)
+  end
 end
 
 local function fillMail()
   local alt = db.alt
-  mailNote:SetText(alt and L.mailNote or L.altNote)
+  mailNote:SetText(alt and format(L.mailNote, alt) or L.altNote)
   if not alt then
     sendButton:SetText(L.setAltFirst)
     return sendButton:Disable()
   end
-  local plan, anySent = Core.mailPlan(db.lines, bagStacks(), PER_MAIL), false
-  for _, line in ipairs(db.lines) do anySent = anySent or line.sent > 0 end
+  local plan = Core.mailPlan(db.lines, bagStacks(), PER_MAIL)
   local label = format(L.sendTo, alt)
-  if plan.owed == 0 and anySent then label = L.allSent
-  elseif plan.owed > 0 and #plan.list == 0 then label = L.notInBagsYet
+  if plan.owed > 0 and #plan.list == 0 then label = L.notInBagsYet
   elseif plan.mails > 1 then label = format(L.sendToOf, alt, plan.mails) end
   sendButton:SetText(label)
   sendButton:SetEnabled(state.mailbox and #plan.list > 0 and not state.sending)
+  return plan
 end
+
+local function fillCard(s, v)
+  local alt = db.alt or "?"
+  local count
+  if s == 1 then
+    local spent = 0
+    for _, line in ipairs(db.lines) do spent = spent + line.spent end
+    cardBig:SetText(L.step1Big)
+    cardDo:SetText(L.step1Do)
+    count = format(L.step1Count, v.got, v.total, money(spent))
+  elseif s == 2 then
+    cardBig:SetText(L.step2Big)
+    cardDo:SetText(L.step2Do)
+    count = format(L.step2Count, v.got, v.total)
+  elseif s == 3 then
+    local plan = fillMail()
+    cardBig:SetText(L.step3Big)
+    cardDo:SetText(format(L.step3Do, v.total - v.got, plan and plan.mails or 0))
+    count = ""
+  elseif s == 4 then
+    cardBig:SetText(format(L.step4Big, alt))
+    cardDo:SetText(isAlt() and L.step4Do or format(L.step4Other, alt))
+    count = format(L.step4Count, v.got, v.total)
+  elseif s == 5 then
+    cardBig:SetText(format(L.step5Big, faction()))
+    cardDo:SetText(atFactionHouse() and L.step5Do or ORANGE .. format(L.step5Go, faction()) .. "|r")
+    count = format(L.step5Count, v.got, v.total)
+  else
+    cardBig:SetText(GREEN .. L.step6Big .. "|r")
+    cardDo:SetText(L.step6Do)
+    count = format(L.step5Count, v.got, v.total)
+  end
+  cardCount:SetText(DIM .. count .. "|r")
+  bar:SetWidth(max(1, (w:GetWidth() - 44) * (v.total > 0 and v.got / v.total or 0)))
+end
+
+local FOOT = { L.step1Foot, L.step2Foot, "", L.step4Foot, L.step5Foot, "" }
 
 function shop.render()
   if not db or not w:IsShown() then return end
-  local s, n = Core.listSummary(db.lines), #db.lines
-  empty:SetShown(n == 0)
-  for _, part in ipairs({ prog, cols, hint }) do part:SetShown(n > 0) end
-  if n > 0 then fillCard(s, n) end
-  local shown = {}
-  for _, line in ipairs(s.open) do shown[#shown + 1] = line end
-  if #s.open > 0 and #s.done > 0 then shown[#shown + 1] = false end   -- the "Bought" separator
-  for _, line in ipairs(s.done) do shown[#shown + 1] = line end
+  local s = db.step
+  empty:SetShown(s == nil)
+  for _, part in ipairs({ card, cols, cancelButton, footHint, footLine }) do part:SetShown(s ~= nil) end
+  for i, st in ipairs(steps) do
+    st:SetShown(s ~= nil)
+    local done, on = s and i < s, i == s
+    st.bg:SetColorTexture(1, 1, 1, on and 0.12 or 0.05)
+    st.line:SetColorTexture(done and 0.25 or on and 1 or 0.2, done and 0.88 or on and 0.82 or 0.2, done and 0.25 or on and 0 or 0.2)
+    st.label:SetTextColor(done and 0.25 or on and 1 or 0.66, done and 0.88 or on and 1 or 0.66, done and 0.25 or on and 1 or 0.66)
+  end
+  depthButton:SetShown(s == 1)
+  mailPanel:SetShown(s == 3)
+  if s ~= 5 then recap:Hide() end
+  local shown, v = {}, nil
+  if s then
+    v = Core.flipView(db, have)
+    fillCard(s, v)
+    local c = COLS[min(s, 5)]
+    colA:SetText(c[1]:upper())
+    colB:SetText(c[2]:upper())
+    for _, e in ipairs(v.open) do shown[#shown + 1] = { e, false } end
+    for _, e in ipairs(v.done) do shown[#shown + 1] = { e, true } end
+    depthButton:SetEnabled(#v.open > 0)
+    cancelButton:SetShown(s < 6)
+    cancelButton:ClearAllPoints()
+    if s == 1 or s == 2 or s == 6 then
+      cancelButton:SetPoint("RIGHT", mainButton, "LEFT", -6, 0)
+    else
+      cancelButton:SetPoint("BOTTOMRIGHT", -18, 10)
+    end
+    footHint:SetText(FOOT[s])
+    mainButton:SetShown(s == 1 or s == 2 or s == 6)
+    mainButton:SetText((s == 1 and L.doneBuying) or (s == 2 and L.next) or L.newFlip)
+    mainButton:SetEnabled(s == 6 or (s == 1 and v.got > 0) or (s == 2 and v.got > 0))
+    if not altBox:HasFocus() then altBox:SetText(db.alt or "") end
+  else
+    mainButton:Hide()
+  end
   state.offset = max(0, min(state.offset, #shown - rowsShown))
   for i = #rows + 1, rowsShown do rows[i] = newRow(i) end
   for i, row in ipairs(rows) do
-    local e = shown[i + state.offset]
-    if i > rowsShown then e = nil end   -- not the and/or form: false is the separator
+    local e = i <= rowsShown and shown[i + state.offset] or nil
     row:SetShown(e ~= nil)
     row.line = nil
-    if e ~= nil then
-      showLineParts(row, e ~= false)
-      if e then fillLine(row, e) end
-    end
+    if e then fillLine(row, e[1], e[2]) end
   end
-  copyButton:SetEnabled(n > 0)
-  depthButton:SetEnabled(#s.open > 0)
-  clearBoughtButton:SetEnabled(#s.done > 0)
-  clearAllButton:SetEnabled(n > 0)
-  if not altBox:HasFocus() then altBox:SetText(db.alt or "") end
-  fillMail()
 end
 
 changed = function()
@@ -441,17 +654,17 @@ end
 
 function shop.toggle() w:SetShown(not w:IsShown()) end
 
--- A Flip line ticked joins the list with the quantity Flip suggests and its dearest listing that pays as the most each;
--- unticked, it leaves the list only while nothing of it is bought.
-function shop.tick(r, checked)
-  if not (db and r) then return end
-  if checked then
-    Core.listAdd(db.lines, r.id, r.n, r.top)
-    w:Show()
-  else
-    Core.listUntick(db.lines, r.id)
-  end
+-- Start flip: the ticked flips, each with the quantity Flip suggests and its dearest listing that pays as the most each.
+function shop.start(picked)
+  if not (db and Core.flipStart(db, picked, have)) then return end
+  state.offset, state.sel = 0, nil
+  w:Show()
   changed()
+end
+
+-- On the alt at Receive, what reached its bags counts as received.
+local function receive()
+  if db.step == 4 and isAlt() then Core.flipReceive(db, have) end
 end
 
 altBox:SetScript("OnTextChanged", function(self, userInput)
@@ -460,10 +673,9 @@ altBox:SetScript("OnTextChanged", function(self, userInput)
   db.alt = name ~= "" and name or nil
   fillMail()
 end)
-clearBoughtButton:SetScript("OnClick", function() Core.listClearBought(db.lines); changed() end)
-clearAllButton:SetScript("OnClick", function() wipe(db.lines); changed() end)
 w:SetScript("OnShow", shop.render)
-w:SetScript("OnSizeChanged", function(_, _, h)
+w:SetScript("OnSizeChanged", function(_, width, h)
+  placeSteps(width)
   rowsShown = ROWS + floor((h - H) / ROW_H)
   shop.render()
 end)
@@ -472,7 +684,7 @@ ns.ui.newGrip(w, W, H, function()
   local point, _, rel, x, y = w:GetPoint()
   db.point = { point, rel, x, y }   -- the grip pins the top-left corner
 end)
-w:SetScript("OnHide", function() copy.onClose() end)
+w:SetScript("OnHide", function() recap:Hide() end)
 w:SetScript("OnMouseWheel", function(_, delta)
   state.offset = state.offset - delta
   shop.render()
@@ -487,7 +699,7 @@ end)
 local commodities, commodityTotal, auctions = {}, nil, {}
 
 local function bought(p)
-  local line = p and Core.listBuy(db.lines, p.id, p.n, p.paid)
+  local line = p and Core.flipBuy(db, p.id, p.n, p.paid)
   if not line then return end
   chat(format(Core.listDone(line) and L.boughtDoneChat or L.boughtChat, p.n, itemLink(p.id), line.bought, line.n))
   changed()
@@ -516,9 +728,10 @@ end)
 -- Events ---------------------------------------------------------------------
 
 local events = CreateFrame("Frame")
-for _, e in ipairs({ "ADDON_LOADED", "BAG_UPDATE_DELAYED", "GET_ITEM_INFO_RECEIVED", "MAIL_SHOW", "MAIL_CLOSED",
-  "MAIL_SEND_INFO_UPDATE", "MAIL_SEND_SUCCESS", "MAIL_FAILED", "COMMODITY_PRICE_UPDATED", "COMMODITY_PURCHASE_SUCCEEDED",
-  "COMMODITY_PURCHASE_FAILED", "AUCTION_HOUSE_PURCHASE_COMPLETED", "AUCTION_HOUSE_CLOSED", "ITEM_SEARCH_RESULTS_UPDATED" }) do
+for _, e in ipairs({ "ADDON_LOADED", "PLAYER_ENTERING_WORLD", "BAG_UPDATE_DELAYED", "GET_ITEM_INFO_RECEIVED", "MAIL_SHOW",
+  "MAIL_CLOSED", "MAIL_SEND_INFO_UPDATE", "MAIL_SEND_SUCCESS", "MAIL_FAILED", "COMMODITY_PRICE_UPDATED",
+  "COMMODITY_PURCHASE_SUCCEEDED", "COMMODITY_PURCHASE_FAILED", "AUCTION_HOUSE_PURCHASE_COMPLETED", "AUCTION_HOUSE_SHOW",
+  "AUCTION_HOUSE_CLOSED", "ITEM_SEARCH_RESULTS_UPDATED", "AUCTION_HOUSE_AUCTION_CREATED" }) do
   events:RegisterEvent(e)
 end
 events:SetScript("OnEvent", function(_, event, a1, a2)
@@ -527,6 +740,7 @@ events:SetScript("OnEvent", function(_, event, a1, a2)
     StockpileDB = StockpileDB or {}
     StockpileDB.shopping = StockpileDB.shopping or { lines = {} }
     db = StockpileDB.shopping
+    if not db.step then wipe(db.lines) end   -- the former shopping list's lines; its alt stays
     if db.size then w:SetSize(ns.ui.fitSize(db.size, W, H)) end
     if db.point then
       w:ClearAllPoints()
@@ -534,11 +748,21 @@ events:SetScript("OnEvent", function(_, event, a1, a2)
     end
   elseif not db then
     return
+  elseif event == "PLAYER_ENTERING_WORLD" then
+    -- the alt logging on at Receive: its bags as they are now are the baseline (Core.flipReceive), and the window opens
+    if a1 and db.step == 4 and isAlt() then
+      receive()
+      w:Show()
+    end
+  elseif event == "BAG_UPDATE_DELAYED" then
+    receive()
+    changed()
   elseif event == "MAIL_SHOW" then
     state.mailbox = true
     shop.render()
   elseif event == "MAIL_CLOSED" then
-    state.mailbox, state.sending = false, nil
+    state.mailbox = false
+    if state.sending and not state.sending.mailing then state.sending = nil end   -- a mail sent waits for its answer
     shop.render()
   elseif event == "MAIL_SEND_INFO_UPDATE" then
     step()
@@ -557,10 +781,17 @@ events:SetScript("OnEvent", function(_, event, a1, a2)
     auctions[a1] = nil
   elseif event == "ITEM_SEARCH_RESULTS_UPDATED" then
     lastItemKey = a1
+  elseif event == "AUCTION_HOUSE_AUCTION_CREATED" then
+    auctionCreated()
+  elseif event == "AUCTION_HOUSE_SHOW" then
+    C_Timer.After(0, shop.render)   -- once UI.lua knows which house is open
   elseif event == "AUCTION_HOUSE_CLOSED" then
     wipe(commodities)
     wipe(auctions)
+    wipe(state.posts)
     commodityTotal, lastItemKey = nil, nil
+    recap:Hide()
+    C_Timer.After(0, shop.render)
   else
     shop.render()
   end

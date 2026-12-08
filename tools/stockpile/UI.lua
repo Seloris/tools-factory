@@ -12,7 +12,9 @@ local BLACKWATER = "Blackwater"
 
 local db
 -- house: the open auction house's ("Horde", "Alliance" or "Blackwater"), nil when closed; scanned: items read so far.
-local state = { tab = "deals", offset = 0, list = {}, sum = Core.summary({}), tsm = false, flip = Core.flips({}, {}, {}) }
+-- picks: the flips ticked for the next flip, by item id, for the session.
+local state = { tab = "deals", offset = 0, list = {}, sum = Core.summary({}), tsm = false, flip = Core.flips({}, {}, {}),
+  picks = {} }
 
 local function signed(value, text) return (value >= 0 and GREEN or RED) .. text .. "|r" end
 local function chat(msg) DEFAULT_CHAT_FRAME:AddMessage(msg) end
@@ -20,20 +22,15 @@ local function chat(msg) DEFAULT_CHAT_FRAME:AddMessage(msg) end
 -- The market indicator's word in its colour (Core.market), « — » without one.
 local MARKET = { hot = GREEN, good = GOLD, slow = ORANGE, trap = RED, cheap = "|cff8ab5ff", normal = DIM }
 local function marketWord(m) return m and MARKET[m.kind] .. L[m.kind] .. "|r" or DASH end
+-- The flip indicator's word in its colour (Core.flipKind).
+local FLIP = { quick = GREEN, good = GOLD, slow = ORANGE, trap = RED }
+local function flipWord(kind) return FLIP[kind] .. L[kind] .. "|r" end
 
 local function itemLabel(id)
   local name, _, quality = C_Item.GetItemInfo(id)
   if not name then C_Item.RequestLoadItemDataByID(id) end
   local q = quality and ITEM_QUALITY_COLORS[quality]
   return (q and q.hex or "|cffffffff") .. (name or ("item:" .. id)) .. "|r"
-end
-
--- A Goods or deal row (r.entry) or a flip row (r.id); Misc until the item's info loads (GET_ITEM_INFO_RECEIVED renders).
-local function categoryOf(r)
-  local id = r.entry and r.entry.id or r.id
-  local classID, subclassID = select(12, C_Item.GetItemInfo(id))
-  if not classID then C_Item.RequestLoadItemDataByID(id) end
-  return Core.category(classID, subclassID)
 end
 
 -- Window -------------------------------------------------------------------
@@ -244,7 +241,7 @@ local function newTab(key, label, anchor)
   b.label = text(b, "GameFontHighlight", "CENTER")
   b.label:SetPoint("CENTER")
   b.label:SetText(label)
-  b:SetScript("OnClick", function() state.tab, state.offset = key, 0; ns.render() end)
+  b:SetScript("OnClick", function() state.tab, state.offset, db.tab = key, 0, key; ns.render() end)
   tabs[key] = b
   return b
 end
@@ -310,7 +307,7 @@ rulesPanel:SetAllPoints()
 local ruleBoxes = {}
 local function ruleText(key)
   local v = db.flipRules[key]
-  return key == "gold" and Core.moneyText(v) or format("%g", v)
+  return (key == "gold" or key == "undercut") and Core.moneyText(v) or format("%g", v)
 end
 local function ruleWord(anchor, s, x, y)
   local fs = text(rulesPanel, "GameFontHighlightSmall")
@@ -320,7 +317,7 @@ local function ruleWord(anchor, s, x, y)
 end
 local function ruleBox(key, anchor, width)
   local box = CreateFrame("EditBox", nil, rulesPanel, "InputBoxTemplate")
-  box:SetSize(width, 16)
+  box:SetSize(width, 14)
   box:SetPoint("LEFT", anchor, "RIGHT", 9, 0)
   box:SetAutoFocus(false)
   box:SetJustifyH("RIGHT")
@@ -339,13 +336,16 @@ local function ruleBox(key, anchor, width)
   return box
 end
 do
-  local sold = ruleWord(nil, L.ruleSold, 0, -24)
+  local sold = ruleWord(nil, L.ruleSold, 0, -22)
   sold:SetTextColor(0.66, 0.66, 0.66)
   ruleBox("sold", ruleWord(sold, L.atLeast, 6), 30)
-  local profit = ruleWord(nil, L.ruleProfit, 0, -44)
+  local profit = ruleWord(nil, L.ruleProfit, 0, -37)
   profit:SetTextColor(0.66, 0.66, 0.66)
   local each = ruleWord(ruleBox("pct", ruleWord(profit, L.atLeast, 6), 26), L.ruleEach, 3)
   ruleWord(ruleBox("gold", each, 38), L.ruleLine, 3)
+  local undercut = ruleWord(nil, L.ruleUndercut, 0, -52)
+  undercut:SetTextColor(0.66, 0.66, 0.66)
+  ruleWord(ruleBox("undercut", ruleWord(undercut, L.ruleSell, 6), 38), L.ruleUnder, 3)
 end
 rulesPanel:Hide()
 
@@ -389,47 +389,25 @@ emptyText:SetWidth(570)
 emptyText:SetWordWrap(true)
 emptyText:SetText(L.emptyText)
 
--- Category header row of a table: a click folds or unfolds the category (ns.toggleFold).
-local function newHead(parent, height)
-  local h = CreateFrame("Button", nil, parent)
-  h:SetHeight(height)
-  fill(h, "BACKGROUND", 1, 1, 1, 0.07):SetAllPoints()
-  fill(h, "HIGHLIGHT", 1, 1, 1, 0.05):SetAllPoints()
-  h.label = text(h, "GameFontNormal")
-  h.label:SetPoint("LEFT", 8, 0)
-  h:SetScript("OnClick", function(self) ns.toggleFold(self.key, self.cat) end)
-  return h
-end
-
-local function newHeads(parent, height)
-  local heads = {}
-  for i = 1, #Core.CATEGORIES do heads[i] = newHead(parent, height) end
-  return heads
-end
-
-local function fillHead(h, key, e)
-  h.key, h.cat = key, e.header
-  h.label:SetText((db.folded[key][e.header] and "+ " or "- ") .. L[e.header] .. GREY .. format("  (%d)", e.count) .. "|r")
-  h:Show()
-end
-
--- A table's profit header: a click cycles its order (ns.cycleSort), an arrow left of its label shows it.
+-- A table's profit header: a click cycles its order (ns.cycleSort), an arrow left of its label shows it. On Flip (field
+-- given), a click orders by that field, biggest first.
 local sortHeads = {}
-local function sortHead(cell, key)
+local function sortHead(cell, key, field)
   local b = CreateFrame("Button", nil, cell:GetParent())
   b:SetAllPoints(cell)
   fill(b, "HIGHLIGHT", 1, 1, 1, 0.05):SetAllPoints()
   b.arrow = b:CreateTexture(nil, "ARTWORK")
   b.arrow:SetSize(12, 12)
   b.arrow:SetTexture("Interface\\Buttons\\Arrow-Down-Up")
-  b.cell, b.key = cell, key
-  b:SetScript("OnClick", function() ns.cycleSort(key) end)
+  b.cell, b.key, b.field = cell, key, field
+  b:SetScript("OnClick", function() ns.cycleSort(key, field) end)
   sortHeads[#sortHeads + 1] = b
 end
 
 local function paintSortHeads()
   for _, b in ipairs(sortHeads) do
     local dir = db.sort[b.key]
+    if b.field then dir = dir == b.field and "desc" or nil end
     b.arrow:SetShown(dir ~= nil)
     b.arrow:SetTexCoord(0, 1, dir == "asc" and 1 or 0, dir == "asc" and 0 or 1)   -- flipped: points up
     b.arrow:ClearAllPoints()
@@ -526,7 +504,6 @@ for i, kind in ipairs({ "buy", "sell" }) do
   col.empty:SetPoint("TOPRIGHT", -10, -44)
   col.empty:SetWordWrap(true)
   col.cards = {}
-  col.heads = newHeads(col, 20)
   columns[kind] = col
 end
 
@@ -657,14 +634,13 @@ local function newRow(i)
   row:SetScript("OnLeave", GameTooltip_Hide)
   return row
 end
-local heads = newHeads(goods, ROW_H)
 
 -- Flip tab: what to buy at Blackwater and resell at home ------------------------------
 
-local FCOLS = { { "item", 230, "LEFT" }, { "bw", 140 }, { "target", 115 }, { "avg", 85 }, { "sold", 75 },
-  { "market", 70, "CENTER" }, { "each", 95 }, { "pct", 55 }, { "n", 110 }, { "total", 95 } }
-local FHEAD = { item = L.colItem, bw = L.colBw, target = L.colTarget, avg = L.colAvg, sold = L.colSold, market = L.colMarket,
-  each = L.colEach, pct = L.colPct, n = L.colN, total = L.colTotal }
+local FCOLS = { { "item", 230, "LEFT" }, { "bw", 110 }, { "target", 115 }, { "avg", 100 }, { "sold", 80 },
+  { "flip", 70, "CENTER" }, { "each", 140 }, { "n", 80 }, { "total", 115 } }   -- each, total: room for the sort arrow
+local FHEAD = { item = L.colItem, bw = L.colBw, target = L.colTarget, avg = L.colAvg, sold = L.colSold, flip = L.colFlip,
+  each = L.colEach, n = L.colN, total = L.colTotal }
 
 local flips = newTableFrame()
 local flipHeader = CreateFrame("Frame", nil, flips)
@@ -677,8 +653,9 @@ for key, label in pairs(FHEAD) do
   flipHeaderCells[key]:SetText(label:upper())
 end
 layout(flipHeader, flipHeaderCells, FCOLS)
-sortHead(flipHeaderCells.total, "flip")
--- The item column also holds the shopping list's checkbox, before the icon.
+sortHead(flipHeaderCells.each, "flip", "each")
+sortHead(flipHeaderCells.total, "flip", "total")
+-- The item column also holds the checkbox that picks the line for the next flip, before the icon.
 local function shiftItem(cell) cell:SetPoint("LEFT", cell:GetParent(), "LEFT", 52, 0) end
 shiftItem(flipHeaderCells.item)
 
@@ -687,16 +664,19 @@ local function newFlipRow(i)
   local row = CreateFrame("Button", nil, flips)
   spanBelow(row, flipHeader, -(i - 1) * ROW_H, ROW_H)
   fill(row, "HIGHLIGHT", 1, 1, 1, 0.05):SetAllPoints()
-  local bar = fill(row, "ARTWORK", C_BUY[1], C_BUY[2], C_BUY[3])
-  bar:SetSize(4, 18)
-  bar:SetPoint("LEFT")
+  row.bar = fill(row, "ARTWORK", C_BUY[1], C_BUY[2], C_BUY[3])
+  row.bar:SetSize(4, 18)
+  row.bar:SetPoint("LEFT")
   row.icon = row:CreateTexture(nil, "ARTWORK")
   row.icon:SetSize(18, 18)
   row.icon:SetPoint("LEFT", 30, 0)
   row.check = CreateFrame("CheckButton", nil, row, "UICheckButtonTemplate")
   row.check:SetSize(22, 22)
   row.check:SetPoint("LEFT", 6, 0)
-  row.check:SetScript("OnClick", function(self) ns.shop.tick(row.r, self:GetChecked()) end)
+  row.check:SetScript("OnClick", function(self)
+    if row.r then state.picks[row.r.id] = self:GetChecked() or nil end
+    ns.render()
+  end)
   row.cells = {}
   for key in pairs(FHEAD) do row.cells[key] = text(row, "GameFontHighlight") end
   layout(row, row.cells, FCOLS)
@@ -706,7 +686,6 @@ local function newFlipRow(i)
   row:SetScript("OnLeave", GameTooltip_Hide)
   return row
 end
-local flipHeads = newHeads(flips, ROW_H)
 
 -- Footer ------------------------------------------------------------------------
 
@@ -736,10 +715,15 @@ end)
 rescanButton:SetScript("OnLeave", GameTooltip_Hide)
 rescanButton:Hide()
 
-local listButton = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")   -- Flip: opens or closes the shopping list
+local listButton = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")   -- Flip: Start flip, or Open flip during one
 listButton:SetSize(156, 24)
 listButton:SetPoint("RIGHT", rescanButton, "LEFT", -8, 0)
-listButton:SetScript("OnClick", function() ns.shop.toggle() end)
+listButton:SetScript("OnClick", function()
+  if ns.shop.active() then return ns.shop.toggle() end
+  ns.shop.start(Core.picked(Core.sortBy(state.flip.list, db.sort.flip, "desc"), state.picks).rows)
+  wipe(state.picks)
+  ns.render()
+end)
 
 -- Data -----------------------------------------------------------------------
 
@@ -1024,18 +1008,22 @@ local function fillFlipRow(row, r)
   local c = row.cells
   row.r = r
   row.icon:SetTexture(C_Item.GetItemIconByID(r.id))
-  row.check:SetChecked(ns.shop.has(r.id))
+  local busy = ns.shop.active()   -- one flip at a time
+  row.check:SetChecked(not busy and state.picks[r.id] == true)
+  row.check:SetEnabled(not busy)
   c.item:SetText(itemLabel(r.id))
-  c.bw:SetText(money(r.buy) .. format(L.listedQty, r.n))
+  c.bw:SetText(money(r.buy))
   c.target:SetText(money(r.target) .. (r.capped and L.capTag or ""))
   c.avg:SetText(money(r.avg))
   c.sold:SetText(Core.perDay(r.sold))
-  c.market:SetText(marketWord(r.indicator))
-  c.each:SetText(GREEN .. money(r.each, true) .. "|r")
-  c.pct:SetText(GREEN .. pct(r.pct) .. "|r")
-  c.n:SetText(format("%d", r.n) .. (r.blind and L.noDepth or not r.all and L.threeDays or r.single and L.onePrice
-    or L.allListed))
+  c.flip:SetText(flipWord(r.kind))
+  c.each:SetText(GREEN .. money(r.each, true) .. "|r" .. format(L.pctTag, pct(r.pct)))
+  c.n:SetText(format("%d", r.n))
   c.total:SetText(GREEN .. money(r.total, true) .. "|r")
+  local alpha = (r.kind == "slow" or r.kind == "trap") and 0.5 or 1   -- greyed, still tickable
+  for _, cell in pairs(c) do cell:SetAlpha(alpha) end
+  row.icon:SetAlpha(alpha)
+  row.bar:SetAlpha(alpha)
 end
 
 local function skipText(t)
@@ -1067,65 +1055,35 @@ local function emptyPanel(onFlip, tsm, n)
   return true
 end
 
-local function grouped(key, list) return Core.group(list, categoryOf, db.folded[key]) end
-
--- Goods and Flip: the grouped list from the scroll offset on rowsShown lines, a category header taking a line's slot.
-local function fillTable(key, list, slots, newSlot, slotHeads, anchor, fillOne)
-  local shown = grouped(key, list)
-  state.offset = max(0, min(state.offset, #shown - rowsShown))
-  for _, h in ipairs(slotHeads) do h:Hide() end
+-- Goods and Flip: the list from the scroll offset on rowsShown lines.
+local function fillTable(list, slots, newSlot, fillOne)
+  state.offset = max(0, min(state.offset, #list - rowsShown))
   for i = #slots + 1, rowsShown do slots[i] = newSlot(i) end
-  local used = 0
   for i, row in ipairs(slots) do
-    local e = i <= rowsShown and shown[i + state.offset] or nil
-    row:SetShown(e ~= nil and not e.header)
-    if e and e.header then
-      used = used + 1
-      slotHeads[used]:ClearAllPoints()
-      spanBelow(slotHeads[used], anchor, -(i - 1) * ROW_H, ROW_H)
-      fillHead(slotHeads[used], key, e)
-    elseif e then
-      fillOne(row, e)
-    end
+    local e = i <= rowsShown and list[i + state.offset] or nil
+    row:SetShown(e ~= nil)
+    if e then fillOne(row, e) end
   end
 end
 
--- Deals: a column's headers (20 px) and cards stacked from the scroll offset while they fit.
-local function fillColumn(col, key, shown)
-  local bottom = -(24 + dealsShown * (DEAL_H + 6))
-  for _, h in ipairs(col.heads) do h:Hide() end
+-- Deals: a column's cards from the scroll offset, as many as fit.
+local function fillColumn(col, shown)
   for _, d in ipairs(col.cards) do d:Hide() end
-  local y, cards, used = -24, 0, 0
-  for i = state.offset + 1, #shown do
-    local e = shown[i]
-    local h = e.header and 20 or DEAL_H
-    if y - h < bottom or (not e.header and cards == dealsShown) then break end
-    if e.header and not db.folded[key][e.header] and (y - 22 - DEAL_H < bottom or cards == dealsShown) then break end   -- no header alone at the bottom
-    local frame
-    if e.header then
-      used = used + 1
-      frame = col.heads[used]
-      fillHead(frame, key, e)
-    else
-      cards = cards + 1
-      frame = col.cards[cards] or newDeal(col)
-      fillDeal(frame, e)
-      frame:Show()
-    end
-    frame:ClearAllPoints()
-    frame:SetPoint("TOPLEFT", 0, y)
-    frame:SetPoint("TOPRIGHT", 0, y)
-    y = y - h - (e.header and 2 or 6)
+  for j = 1, dealsShown do
+    local e = shown[j + state.offset]
+    if not e then break end
+    local d = col.cards[j] or newDeal(col)
+    fillDeal(d, e)
+    d:Show()
+    d:ClearAllPoints()
+    d:SetPoint("TOPLEFT", 0, -24 - (j - 1) * (DEAL_H + 6))
+    d:SetPoint("TOPRIGHT", 0, -24 - (j - 1) * (DEAL_H + 6))
   end
 end
 
-function ns.toggleFold(key, cat)
-  db.folded[key][cat] = not db.folded[key][cat] or nil
-  ns.render()
-end
-
-function ns.cycleSort(key)
-  db.sort[key] = Core.nextSort(db.sort[key])
+-- Goods and Deals cycle their order; Flip orders by the field clicked, biggest first.
+function ns.cycleSort(key, field)
+  if field then db.sort[key] = field else db.sort[key] = Core.nextSort(db.sort[key]) end
   ns.render()
 end
 
@@ -1175,8 +1133,7 @@ function ns.render()
   paintSortHeads()
   local buys, sells = Core.sortBy(deals("buy"), "gain", db.sort.buy), Core.sortBy(deals("sell"), "gain", db.sort.sell)
   local showDeals = onDeals and n > 0
-  local buyShown, sellShown = grouped("buy", buys), grouped("sell", sells)
-  if onDeals then state.offset = max(0, min(state.offset, max(#buyShown, #sellShown) - dealsShown)) end
+  if onDeals then state.offset = max(0, min(state.offset, max(#buys, #sells) - dealsShown)) end
   local barShown = showDeals and tsm and state.house == UnitFactionGroup("player")
   nextBar:SetShown(barShown)
   if barShown then fillNext(sells) end
@@ -1187,12 +1144,15 @@ function ns.render()
     col:SetShown(showDeals)
     col.empty:SetShown(#(kind == "buy" and buys or sells) == 0)
     col.empty:SetText((not tsm and L.noPrices) or (kind == "buy" and L.noBuyText) or L.noSellText)
-    fillColumn(col, kind, kind == "buy" and buyShown or sellShown)
+    fillColumn(col, kind == "buy" and buys or sells)
   end
   if onFlip then
     strip:SetShown(state.flipReady)
-    stripText:SetText(#flip.list > 0 and format(L.sumLine, #flip.list, money(flip.spend), GREEN
-      .. money(flip.profit, true) .. "|r") or L.sumNone)
+    local picked = Core.picked(flip.list, state.picks)
+    stripText:SetText((#picked.rows > 0 and format(L.sumPicked, #picked.rows, picked.items, money(picked.spend), GREEN
+      .. money(picked.profit, true) .. "|r"))
+      or (#flip.list > 0 and format(L.sumLine, #flip.list, money(flip.spend), GREEN .. money(flip.profit, true) .. "|r"))
+      or L.sumNone)
     stripSkip:SetText(skipText(flip))
   else
     strip:SetShown(showDeals and tsm and #t.near > 0)
@@ -1201,19 +1161,18 @@ function ns.render()
   end
 
   goods:SetShown(state.tab == "goods" and n > 0)
-  if state.tab == "goods" then
-    fillTable("goods", Core.sortBy(list, "profit", db.sort.goods), rows, newRow, heads, header, fillRow)
-  end
+  if state.tab == "goods" then fillTable(Core.sortBy(list, "profit", db.sort.goods), rows, newRow, fillRow) end
 
   flips:SetShown(onFlip and #flip.list > 0)
   if onFlip then
-    fillTable("flip", Core.sortBy(flip.list, "total", db.sort.flip), flipRows, newFlipRow, flipHeads, flipHeader,
-      fillFlipRow)
+    fillTable(Core.sortBy(flip.list, db.sort.flip, "desc"), flipRows, newFlipRow, fillFlipRow)
     local p = Scan.running() and scanPct(state.scanning)
     local last, rescanning = state.house and scans()[state.house], Scan.rescanning()
     tsmButton:Hide()
     listButton:Show()
-    listButton:SetText(format(L.listButton, ns.shop.count()))
+    local busy, ticked = ns.shop.active(), #Core.picked(flip.list, state.picks).rows
+    listButton:SetText(busy and L.openFlip or format(L.startFlip, ticked))
+    listButton:SetEnabled(busy or ticked > 0)
     rescanButton:Show()
     rescanButton:SetEnabled(rescanning or (last ~= nil and not Scan.running()))
     rescanButton:SetText(rescanning and L.rescanStop or L.rescan)
@@ -1316,6 +1275,27 @@ function ns.depthSearch(ids, onEnd)
   ns.render()
 end
 
+-- The flip's Sell: the item's lowest buyout listed by others at the open auction house now, never a scan's;
+-- onEnd(lowest), nil when none is listed; onEnd(nil, true) when the search was stopped or got no answer (a chat line says
+-- why).
+function ns.lowestNow(id, onEnd)
+  local items = { [id] = { 0, 0 } }   -- the depth search's one-item table, never a house's scan
+  state.scanning, state.depthOf = nil, nil   -- no house card shows it as a scan
+  local function stopped(reason) chat(format(L.sellStopped, reason)); ns.render(); onEnd(nil, true) end
+  Scan.depth(items, { id }, {
+    onProgress = function() end,
+    onDone = function(_, _, answered)
+      if not answered[id] then return stopped(L.stopNoAnswer) end
+      local d = items[id][3]
+      ns.render()
+      onEnd(d and d[1][1])
+    end,
+    onStop = stopped,
+  }, true)
+end
+
+function ns.isCommodity(id) return isCommodity(id) end
+
 -- Actions --------------------------------------------------------------------
 
 local function auctionHouseOpen()
@@ -1343,32 +1323,38 @@ isCommodity = function(itemID)
   return commodityOf[itemID]
 end
 
--- Posts at unit each (the confirmed price), for 24 hours: duration 3 on WoW Forever, whose durations are 2, 8 and 24 hours.
--- Called from the confirmation's Post click only: posting needs a hardware event.
-local function doPost(r, quantity, unit)
+-- Posts quantity of the item at unit each for 24 hours: duration 3 on WoW Forever, whose durations are 2, 8 and 24 hours.
+-- Called from a Post click only (a deal's confirmation, the flip's Sell): posting needs a hardware event.
+-- Returns the quantity posted (a non-commodity one per click), nil when nothing was posted.
+local function postAt(id, quantity, unit)
   if not auctionHouseOpen() then return end
-  local location = findInBags(r.entry.id)
+  local location = findInBags(id)
   if not location then return chat(L.notInBags) end
   local status = C_AuctionHouse.GetItemCommodityStatus(location)
-  quantity = min(quantity, C_Item.GetItemCount(r.entry.id))   -- the bags may have changed since the confirmation opened
+  quantity = min(quantity, C_Item.GetItemCount(id))   -- the bags may have changed since the confirmation opened
   if status == Enum.ItemCommodityStatus.Commodity then
     C_AuctionHouse.PostCommodity(location, 3, quantity, unit)
   elseif status == Enum.ItemCommodityStatus.Item then
     quantity = 1 -- shortcut: a non-commodity posts one per click; post stacks of unique items if it ever matters
     C_AuctionHouse.PostItem(location, 3, 1, nil, unit)
   else
-    C_Item.RequestLoadItemDataByID(r.entry.id)
+    C_Item.RequestLoadItemDataByID(id)
     return chat(L.tryAgain)
   end
-  chat(format(L.posted, quantity, C_Item.GetItemInfo(r.entry.id) or r.entry.id, money(unit)))
+  chat(format(L.posted, quantity, C_Item.GetItemInfo(id) or id, money(unit)))
   -- counted as listed at once, so the same batch is not offered again before the server shows it; read back after 2 s
   -- (a failed post too), and refreshed once the post leaves pending
-  state.pending[#state.pending + 1] = { id = r.entry.id, n = quantity, at = GetTime() }
+  state.pending[#state.pending + 1] = { id = id, n = quantity, at = GetTime() }
   C_Timer.After(2, queryOwned)
   C_Timer.After(Core.PENDING_FOR, refresh)
   refresh()
-  return true
+  return quantity
 end
+ns.postAt = postAt
+local function doPost(r, quantity, unit) return postAt(r.entry.id, quantity, unit) end
+
+-- The open auction house's house ("Horde", "Alliance" or "Blackwater"), nil when closed.
+function ns.house() return state.house end
 
 -- Every post goes through the confirmation (built with the editor, below): nothing is posted before its Post click.
 local openPost
@@ -1419,10 +1405,11 @@ end
 
 local function line(k, v) GameTooltip:AddDoubleLine(k, v, 0.66, 0.66, 0.66, 1, 1, 1) end
 
--- The market indicator in plain words, then the numbers behind it.
-local function addMarket(m)
+-- The market indicator in plain words, or a flip's indicator (kind), then the numbers behind it.
+local function addMarket(m, kind)
+  if kind then GameTooltip:AddLine(flipWord(kind) .. ": " .. L[kind .. "FlipTip"], 1, 1, 1, true) end
   if not m then return end
-  GameTooltip:AddLine(marketWord(m) .. ": " .. L[m.kind .. "Tip"], 1, 1, 1, true)
+  if not kind then GameTooltip:AddLine(marketWord(m) .. ": " .. L[m.kind .. "Tip"], 1, 1, 1, true) end
   line(L.tipMkPrice, format(L.tipMkVs, money(m.cur), money(m.usual), pct(m.gap)))
   line(L.tipMkDays, m.days and format(L.tipMkAt, Core.perDay(m.days), Core.perDay(m.sold)) or DASH)
   line(L.tipMkRate, m.rate and format("%.3f", m.rate) or DASH)
@@ -1464,7 +1451,7 @@ function ns.flipTip(owner, r)
   line(r.all and format(L.tipBuyAll, r.n) or format(L.tipBuyDays, r.n, Core.perDay(r.sold)), money(r.cost))
   if r.single then GameTooltip:AddLine(format(L.tipSingle, r.n, money(r.top)), 1, 0.71, 0) end
   if r.blind then GameTooltip:AddLine(L.tipNoDepth, 1, 0.71, 0) end
-  addMarket(r.indicator)
+  addMarket(r.indicator, r.kind)
   addDetail(r.id)
   GameTooltip:AddLine(L.tipClick, C_BUY[1], C_BUY[2], C_BUY[3])
   GameTooltip:Show()
@@ -1953,9 +1940,13 @@ events:SetScript("OnEvent", function(_, event, arg)
     db.items = db.items or {}
     db.scans = db.scans or {}
     db.flipRules = db.flipRules or { sold = 1, pct = 10, gold = 10000 }
-    db.folded = db.folded or { goods = {}, buy = {}, sell = {}, flip = {} }   -- folded categories, per table
-    db.sort = db.sort or {}   -- profit column order ("desc", "asc", nil: default), per table: goods, buy, sell, flip
+    db.flipRules.undercut = db.flipRules.undercut or 1   -- copper, added after the other rules
+    db.folded = nil   -- the former categories' fold state
+    -- profit column order ("desc", "asc", nil: default) of goods, buy and sell; Flip's field, "each" or "total"
+    db.sort = db.sort or {}
+    if db.sort.flip ~= "total" then db.sort.flip = "each" end
     if db.autoOpen == nil then db.autoOpen = true end
+    state.tab = db.tab or "deals"   -- the tab last opened
     db.window = db.window or {}   -- the window's size and place: { size = { w, h }, point = { point, relativePoint, x, y } }
     applyLayout()
   elseif event == "GET_ITEM_INFO_RECEIVED" then
@@ -1995,7 +1986,7 @@ events:SetScript("OnEvent", function(_, event, arg)
           f:ClearAllPoints()
           f:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", right / s, top / s)
         end
-        f:Show()   -- on state.tab, the tab last used this session
+        f:Show()   -- on state.tab, the tab last opened
         state.autoOpened = true
       end)
     end

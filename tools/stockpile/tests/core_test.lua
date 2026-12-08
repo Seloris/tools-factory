@@ -248,6 +248,9 @@ eq(C.ruleValue("pct", "10"), 10, "rule pct")
 eq(C.ruleValue("pct", ""), nil, "rule pct empty")
 eq(C.ruleValue("gold", "15g"), 150000, "rule gold")
 eq(C.ruleValue("gold", "abc"), nil, "rule gold garbage")
+eq(C.ruleValue("undercut", "1c"), 1, "rule undercut as money")
+eq(C.ruleValue("undercut", "1s 5c"), 105, "rule undercut in silver")
+eq(C.ruleValue("undercut", "1 copper"), nil, "rule undercut garbage")
 
 -- Flips: the validated mockup's five rows, plus one per skip reason.
 local G = 10000
@@ -368,109 +371,163 @@ eq(lv[20][1], 20, "the full list keeps its cheapest levels")
 C.depthAdd(lv, 0.5, 1)
 eq(lv[1][1] .. "/" .. lv[20][1], "0.5/19", "a cheaper level pushes the dearest out")
 
--- Categories: from the item class and subclass; not loaded yet (nil) goes to Misc.
-eq(C.category(7, 9), "plants", "trade goods, herb")
-eq(C.category(0, 1), "elixirs", "consumable")
-eq(C.category(2, 7), "equipment", "weapon")
-eq(C.category(4, 2), "equipment", "armor")
-eq(C.category(7, 10), "misc", "elemental")
-eq(C.category(7, 12), "misc", "enchanting essence")
-eq(C.category(nil, nil), "misc", "info not loaded")
+-- Flip indicator: Trap on a fake home price, else Quick within a day, Good within 3 days, Slow longer or without sales.
+eq(C.flipKind({ kind = "hot", days = 1 }), "quick", "1 day exactly: quick")
+eq(C.flipKind({ kind = "normal", days = 0.4 }), "quick", "whatever the market word: quick on the days")
+eq(C.flipKind({ kind = "good", days = 1.01 }), "good", "just over a day: good")
+eq(C.flipKind({ kind = "good", days = 3 }), "good", "3 days exactly: good")
+eq(C.flipKind({ kind = "slow", days = 3.01 }), "slow", "over 3 days: slow")
+eq(C.flipKind({ kind = "slow" }), "slow", "nothing sold: slow")
+eq(C.flipKind(nil), "slow", "no sales data: slow")
+eq(C.flipKind({ kind = "trap", days = 0.5 }), "trap", "a fake home price: trap, however fast")
 
--- Group: CATEGORIES order, a header with its count, rows keep their order, empty categories left out, folded rows hidden.
-local items = { { id = 1, c = "misc" }, { id = 2, c = "plants" }, { id = 3, c = "equipment" }, { id = 4, c = "plants" } }
-local function catOf(r) return r.c end
-local g = C.group(items, catOf, {})
-eq(#g, 7, "three headers and four rows")
-eq(g[1].header, "plants", "Plants first")
-eq(g[1].count, 2, "Plants count")
-eq(g[2].id, 2, "first plant")
-eq(g[3].id, 4, "order kept inside the category")
-eq(g[4].header, "misc", "no Elixirs header: empty")
-eq(g[5].id, 1, "misc row")
-eq(g[6].header, "equipment", "Equipment last")
-g = C.group(items, catOf, { plants = true })
-eq(#g, 5, "folded Plants hides its rows")
-eq(g[1].header, "plants", "folded header still shown")
-eq(g[1].count, 2, "folded header keeps its count")
-eq(g[2].header, "misc", "next category right after a folded one")
-eq(#C.group({}, catOf, {}), 0, "nothing tracked: no header")
-local mix = { { id = 1, c = "misc", profit = 5 }, { id = 2, c = "plants", profit = 90 }, { id = 3, c = "plants" },
-  { id = 4, c = "plants", profit = -5 }, { id = 5, c = "misc", profit = 70 } }
-eq(idsOf(C.group(C.sortBy(mix, "profit", "desc"), catOf, {})), "0 2 4 3 0 5 1", "sorted inside each category, no profit last")
+-- Ticked flips: the lines, items, cost and profit of those picked, in the list's order.
+local pickList = { { id = 1, n = 6, cost = 600, total = 300 }, { id = 2, n = 50, cost = 4100, total = 3120 },
+  { id = 3, n = 3, cost = 930, total = 552 } }
+local pk = C.picked(pickList, { [3] = true, [1] = true, [9] = true })
+eq(#pk.rows .. ":" .. pk.items .. ":" .. pk.spend .. ":" .. pk.profit, "2:9:1530:852", "ticked: two lines, a tick off the list ignored")
+eq(pk.rows[1].id, 1, "ticked: in the list's order")
+eq(#C.picked(pickList, {}).rows, 0, "nothing ticked")
 
 -- TSM group import string: the group path, then the tracked items.
 eq(C.tsmImport({}), nil, "nothing tracked: no import string")
 eq(C.tsmImport({ 2589 }), "group:Selo Stockpile,i:2589", "one item")
 eq(C.tsmImport({ 36908, 2589, 52183 }), "group:Selo Stockpile,i:36908,i:2589,i:52183", "several items")
-eq(C.tsmImport({ 13468, 12363 }, "Selo Shopping"), "group:Selo Shopping,i:13468,i:12363", "another group")
 
--- Shopping list: ticked flips, bought quantities counted from purchases.
+-- Flip lines: an item once, purchases counted from the auction house.
 local lines = {}
 local lotus = C.listAdd(lines, 13468, 6, 124000)
 eq(#lines, 1, "add a line")
-eq(lotus.bought, 0, "nothing bought yet")
+eq(lotus.bought .. lotus.sent .. lotus.toSend .. lotus.received .. lotus.posted, "00000", "a new line counts nothing")
 eq(C.listAdd(lines, 13468, 9, 1), lotus, "adding again returns the line")
 eq(#lines, 1, "no duplicate line")
 eq(lotus.n .. "/" .. lotus.max, "6/124000", "re-adding keeps quantity and max")
 C.listAdd(lines, 12363, 6, 97500)
-C.listAdd(lines, 13444, 40, 8200)
-eq(C.listUntick(lines, 13444), true, "untick with nothing bought removes")
-eq(C.listFind(lines, 13444), nil, "untick: line gone")
-eq(C.listUntick(lines, 99), false, "untick an item not listed")
-
 eq(C.listBuy(lines, 99, 3, 100), nil, "a purchase of an item not listed is ignored")
 local crystal = C.listFind(lines, 12363)
 C.listBuy(lines, 12363, 2, 19500)
 eq(crystal.bought, 2, "partial purchase")
 eq(C.listDone(crystal), false, "partial: not done")
-eq(C.listUntick(lines, 12363), false, "untick with something bought keeps the line")
-eq(C.listFind(lines, 12363), crystal, "untick: line kept")
 C.listBuy(lines, 12363, 4, 39000)
 eq(C.listDone(crystal), true, "exact: done")
 C.listBuy(lines, 12363, 2)
 eq(crystal.bought, 8, "over target still counts")
 eq(crystal.spent, 58500, "spent sums the prices paid, a missing price counts 0")
+eq(C.paidEach(crystal), nil, "paid each: unknown once a price was not read")
+eq(C.paidEach(lotus), nil, "paid each: nothing bought")
+C.listBuy(lines, 13468, 4, 496000)
+eq(C.paidEach(lotus), 124000, "paid each: spent over bought")
 
-eq(C.listSetQty(lotus, "abc"), false, "quantity: text refused")
-eq(C.listSetQty(lotus, "0"), false, "quantity: zero refused")
-eq(C.listSetQty(lotus, "-2"), false, "quantity: negative refused")
-eq(C.listSetQty(lotus, "2.5"), false, "quantity: fraction refused")
-eq(lotus.n, 6, "refused quantity keeps the old one")
-C.listBuy(lines, 13468, 3, 37200)
-eq(C.listSetQty(lotus, " 3 "), true, "quantity: whole number")
-eq(C.listDone(lotus), true, "quantity lowered to bought: done")
-eq(C.listSetQty(lotus, "6"), true, "quantity raised")
-eq(C.listDone(lotus), false, "quantity raised over bought: open again")
+-- The flip, step by step: 1 Buy, 2 Collect, 3 Send, 4 Receive, 5 Sell, 6 done.
+local picks = { { id = 1, n = 6, top = 124000 }, { id = 2, n = 6, top = 97500 }, { id = 3, n = 50, top = 8200 } }
+local fl = { lines = {} }
+local heldAtStart = { [3] = 4 }   -- the buyer already holds 4 of item 3
+local function startHave(id) return heldAtStart[id] or 0 end
+eq(C.flipStart(fl, {}, startHave), false, "start: nothing ticked")
+eq(fl.step, nil, "start refused: no flip")
+eq(C.flipStart(fl, picks, startHave), true, "start")
+eq(fl.step .. ":" .. #fl.lines, "1:3", "start: step Buy, one line per tick")
+eq(fl.lines[3].n .. "/" .. fl.lines[3].max, "50/8200", "start: the flip's quantity and dearest price that pays")
+eq(fl.lines[3].held, 4, "start: what the bags held is kept")
+eq(C.flipStart(fl, picks, startHave), false, "one flip at a time")
+eq(C.flipCollected(fl, function() return 5 end), false, "collect refused at step Buy")
 
-local s = C.listSummary(lines)
-eq(#s.open .. "/" .. #s.done, "1/1", "summary: one open, one done")
-eq(s.open[1], lotus, "open line")
-eq(s.left, 3, "summary: left to buy")
-eq(s.maxLeft, 3 * 124000, "summary: most to pay for what is left")
-eq(s.spent, 58500 + 37200, "summary: spent")
-eq(s.items, 12, "summary: quantities to buy")
-eq(s.bought, 11, "summary: bought, over target included")
-eq(s.got, 9, "summary: bought up to each quantity, for the share bought")
-local none = C.listSummary({})
-eq(#none.open + #none.done + none.items + none.left + none.maxLeft + none.spent + none.got, 0, "summary of an empty list")
+eq(C.flipDoneBuying(fl), false, "done buying refused with nothing bought")
+eq(fl.step, 1, "still buying")
+eq(C.flipBuy(fl, 9, 1, 100), nil, "a purchase off the flip is ignored")
+C.flipBuy(fl, 1, 6, 744000)
+C.flipBuy(fl, 3, 30, 246000)
+local v = C.flipView(fl, function() return 0 end)
+eq(#v.open .. ":" .. #v.done, "2:1", "buy view: two still to buy, one bought")
+eq(v.open[1].line.id .. "/" .. v.open[2].line.id .. "/" .. v.done[1].line.id, "2/3/1", "buy view: still to buy first, in order")
+eq(v.open[2].a .. "/" .. v.open[2].b, "30/50", "buy view: bought over to buy")
+eq(v.got .. "/" .. v.total, "36/62", "buy view: progress")
+eq(C.flipDoneBuying(fl), true, "done buying, partly bought")
+eq(fl.step .. ":" .. #fl.lines, "2:2", "collect: the line with nothing bought leaves")
+eq(C.flipBuy(fl, 1, 1, 1), nil, "purchases count only at step Buy")
+eq(fl.lines[1].bought, 6, "purchase after Buy not counted")
 
-C.listMarkBought(lotus)
-eq(lotus.bought, 6, "mark as bought sets bought to the quantity")
-C.listMarkBought(crystal)
-eq(crystal.bought, 8, "mark as bought never lowers an over-target count")
-C.listAdd(lines, 13444, 20, 8200)
-C.listClearBought(lines)
-eq(#lines, 1, "clear bought keeps the open lines")
-eq(lines[1].id, 13444, "clear bought: the open line stays")
-C.listRemove(lines, 13444)
-eq(#lines, 0, "remove a line")
-C.listRemove(lines, 13444)
-eq(#lines, 0, "remove an item not listed")
+local bagsOf = { [1] = 6, [3] = 28 }
+local function have(id) return bagsOf[id] or 0 end
+v = C.flipView(fl, have)
+eq(v.got .. "/" .. v.total, "30/36", "collect view: what came since the start, of bought")
+bagsOf[3] = 3
+eq(C.flipView(fl, have).got, 6, "collect view: fewer than held at the start counts none")
+bagsOf[3] = 28
+eq(#v.done .. ":" .. v.done[1].line.id, "1:1", "collect view: all in the bags is done")
+eq(C.flipCollected(fl, function() return 0 end), false, "next refused with none in the bags")
+bagsOf[1] = 9
+eq(C.flipCollected(fl, have), true, "next")
+eq(fl.step, 3, "send step")
+eq(fl.lines[1].toSend .. "/" .. fl.lines[2].toSend, "6/24", "to send: come since the start, capped at bought")
+local plan = C.mailPlan(fl.lines, { [1] = { { 0, 1, 9 } }, [3] = { { 0, 2, 20 }, { 0, 3, 4 } } }, 12)
+eq(#plan.list .. ":" .. plan.owed, "3:30", "send: the plan covers what is to send")
+fl.lines[1].sent = 6
+C.flipAdvance(fl)
+eq(fl.step, 3, "send: not all sent yet")
+v = C.flipView(fl, have)
+eq(v.open[1].a .. "/" .. v.open[1].b, "24/0", "send view: to send and sent")
+fl.lines[2].sent = 24
+C.flipAdvance(fl)
+eq(fl.step, 4, "everything sent: receive step by itself")
 
--- Mail plan: owed = bought - sent, from the bags, whole stacks first in bag order, the rest split, 12 a mail.
+local altBags = { [1] = 2, [3] = 0 }
+local function altHave(id) return altBags[id] or 0 end
+C.flipReceive(fl, altHave)
+eq(fl.base[1] .. "/" .. fl.base[3], "2/0", "receive: what the alt held first is the baseline")
+eq(fl.lines[1].received, 0, "receive: the alt's own stock does not count")
+altBags[1], altBags[3] = 8, 10
+C.flipReceive(fl, altHave)
+eq(fl.lines[1].received .. "/" .. fl.lines[2].received, "6/10", "receive: over the baseline")
+altBags[1] = 20
+C.flipReceive(fl, altHave)
+eq(fl.lines[1].received, 6, "receive: never more than sent")
+altBags[3] = 4
+C.flipReceive(fl, altHave)
+eq(fl.lines[2].received, 10, "receive: a count that drops never lowers what was received")
+eq(fl.step, 4, "receive: not all received")
+altBags[3] = 24
+C.flipReceive(fl, altHave)
+eq(fl.step, 5, "everything received: sell step by itself")
+C.flipReceive(fl, altHave)
+eq(fl.step, 5, "receive does nothing past its step")
+
+v = C.flipView(fl, have)
+eq(v.open[1].a, 6, "sell view: left to sell")
+eq(v.open[1].b, 124000, "sell view: paid each")
+C.flipPosted(fl, 1, 6)
+C.flipPosted(fl, 9, 6)
+eq(fl.step, 5, "sell: a line left")
+v = C.flipView(fl, have)
+eq(#v.done .. ":" .. v.done[1].line.id, "1:1", "sell view: a line posted entirely is done")
+eq(v.got .. "/" .. v.total, "6/30", "sell view: posted of received")
+C.flipPosted(fl, 3, 20)
+C.flipPosted(fl, 3, 4)
+eq(fl.step, 6, "everything posted: the flip is done")
+C.flipCancel(fl)
+eq(tostring(fl.step) .. ":" .. #fl.lines .. ":" .. tostring(fl.base), "nil:0:nil", "cancel or new flip: nothing left")
+eq(C.flipStart(fl, picks, startHave), true, "a new flip starts after")
+
+-- Sell: the lowest now less the undercut, at least 1 copper; a commodity's rounded down to whole silver, at least 1
+-- silver; what it brings after the cut and the profit.
+eq(C.flipUndercut(14980, 1), 14979, "1 copper under")
+eq(C.flipUndercut(97000, 0), 97000, "no undercut")
+eq(C.flipUndercut(3, 10), 1, "never under 1 copper")
+eq(C.flipUndercut(14980, 1, true), 14900, "commodity: 1 copper under, then down to whole silver")
+eq(C.flipUndercut(15000, 1, true), 14900, "commodity: a whole-silver lowest goes a silver down")
+eq(C.flipUndercut(150, 100, true), 100, "commodity: never under 1 silver")
+eq(C.flipPrice(14955, true), 14900, "a typed commodity price rounds down to whole silver")
+eq(C.flipPrice(14955), 14955, "a typed item price stays copper-precise")
+local worth, profit = C.recap(30, 14979, 8000)
+near(worth, 426902, "worth after the 5% cut")
+near(profit, 186902, "profit on what was paid")
+worth, profit = C.recap(6, 96999, 96000)
+near(profit, -23106, "under what was paid: a loss")
+eq(select(2, C.recap(1, 100, nil)), nil, "no paid each: no profit")
+
+-- Mail plan: owed = to send - sent, from the bags, whole stacks first in bag order, the rest split, 12 a mail.
 local mail = { C.listAdd({}, 1, 6, 1), C.listAdd({}, 2, 6, 1), C.listAdd({}, 3, 6, 1) }
-mail[1].bought, mail[2].bought, mail[3].bought = 6, 7, 0
+mail[1].toSend, mail[2].toSend, mail[3].toSend = 6, 7, 0
 local bags = { [1] = { { 0, 1, 4 }, { 0, 2, 20 } }, [2] = { { 1, 1, 7 } }, [3] = { { 1, 2, 5 } } }
 local plan = C.mailPlan(mail, bags, 12)
 eq(#plan.list, 3, "mail: three attachments")
@@ -491,15 +548,15 @@ eq(#C.mailPlan(mail, bags, 12).list .. ":" .. C.mailPlan(mail, bags, 12).owed, "
 mail[1].sent, mail[2].sent = 6, 7
 eq(C.mailPlan(mail, bags, 12).owed, 0, "mail: nothing owed")
 local many = { C.listAdd({}, 5, 30, 1) }
-many[1].bought = 30
+many[1].toSend = 30
 local ones = {}
 for i = 1, 30 do ones[i] = { 0, i, 1 } end
 local big = C.mailPlan(many, { [5] = ones }, 12)
 eq(#big.list .. ":" .. big.mails, "12:3", "mail: 12 attachments a mail, one click per mail")
-many[1].bought = 12
+many[1].toSend = 12
 local twelve = C.mailPlan(many, { [5] = ones }, 12)
 eq(#twelve.list .. ":" .. twelve.mails, "12:1", "mail: exactly 12 attachments, one mail")
-many[1].bought = 13
+many[1].toSend = 13
 local thirteen = C.mailPlan(many, { [5] = ones }, 12)
 eq(#thirteen.list .. ":" .. thirteen.mails, "12:2", "mail: 13 attachments, two mails")
 
@@ -681,8 +738,12 @@ eq(r.indicator.kind, "hot", "no price now: the indicator from the scan still sho
 fl = C.flips({ [7] = one(100, 10) }, { [7] = one(1000, 1) }, rules, function() return 800, 5, 0.3 end)
 eq(fl.list[1].indicator.kind, "good", "flip: 25% above, 2.2 days")
 near(fl.list[1].indicator.days * 10, 22, "flip: 10 to sell plus 1 listed, at 5 a day")
+eq(fl.list[1].kind, "good", "flip indicator: 2.2 days, good")
+fl = C.flips({ [7] = one(100, 10) }, { [7] = { 1000, 6 } }, rules, function() return 800, 5, 0.3 end)
+near(fl.list[1].indicator.days * 10, 32, "flip days: 6 listed at home plus 10 to buy, at 5 a day")
+eq(fl.list[1].kind, "slow", "flip indicator: over 3 days, slow")
 
--- After the shopping list's price depth search: lines still to buy take the flip's quantity and dearest price that pays.
+-- After the price depth search at step Buy: lines still to buy take the flip's quantity and dearest price that pays.
 local sized = { C.listAdd({}, 1, 1, 100), C.listAdd({}, 2, 4, 100), C.listAdd({}, 3, 4, 100), C.listAdd({}, 4, 3, 100),
   C.listAdd({}, 5, 20, 100) }
 sized[2].bought = 1

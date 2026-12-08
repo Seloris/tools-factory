@@ -1,0 +1,358 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>stockpile — flip en cinq étapes : choisir, acheter, relever, envoyer, recevoir, vendre (maquette)</title>
+<meta name="selo:mockup" content="validated">
+<style>
+/* No selo skin for a WoW addon: the platform is the skin. Look copied from the validated
+   2026-12-08-shopping-list mockup and UI.lua (dark translucent frame, gold title, red buttons). */
+:root {
+  --wow-gold: #ffd100; --wow-white: #ffffff; --wow-grey: #808080; --wow-dim: #a8a8a8;
+  --wow-green: #3fe03f; --wow-red: #ff4a4a; --wow-orange: #ffb400;
+  --coin-g: #ffd100; --coin-s: #c8c8d0; --coin-c: #e8954c;
+  --q-common: #ffffff;
+  --wow-bg: rgba(6, 6, 8, .88); --wow-card: rgba(255, 255, 255, .06);
+  --wow-font: "Friz Quadrata TT", "Friz Quadrata", Georgia, "Times New Roman", serif;
+  --wow-font-ui: "Arial Narrow", Arial, sans-serif;
+  --buy: #3fe03f; --buy-bg: rgba(63, 224, 63, .10);
+}
+* { box-sizing: border-box; }
+body { margin: 0; padding: 24px; background: #15151a; color: #ddd; font: 14px/1.4 system-ui, sans-serif; min-width: 1480px; }
+h1 { font-size: 18px; margin: 0 0 4px; }
+.intro { margin: 0 0 24px; color: #aaa; max-width: 1100px; }
+section.plate { margin: 0 0 36px; }
+section.plate > h2 { font-size: 14px; font-weight: 600; margin: 0 0 4px; color: #eee; }
+section.plate > p { margin: 0 0 10px; color: #999; font-size: 13px; max-width: 1100px; }
+.scene { padding: 24px; border-radius: 4px; display: inline-flex; gap: 20px; align-items: flex-start; position: relative;
+  background: radial-gradient(ellipse at 25% 30%, #4a3b26 0%, #2a2218 45%, #14110c 100%); }
+
+/* --- Window (as UI.lua) --- */
+.sp { width: 1036px; height: 600px; position: relative; display: flex; flex-direction: column; flex: none;
+  background: var(--wow-bg); border: 1px solid #3c3c3c; box-shadow: 0 0 0 1px #000, 0 6px 18px rgba(0,0,0,.75);
+  font: 12px/1.2 var(--wow-font); color: var(--wow-white); text-shadow: 1px 1px 0 #000; }
+.sp-head { height: 36px; display: flex; align-items: center; padding: 0 8px 0 16px; gap: 8px; }
+.sp-name { color: var(--wow-gold); font-size: 16px; }
+.sp-sub { color: #e8e8e8; font-size: 16px; }
+.sp-tabs { margin-left: auto; display: flex; gap: 8px; margin-right: 12px; }
+.sp-tab { width: 104px; height: 26px; display: flex; align-items: center; justify-content: center; color: var(--wow-dim);
+  background: rgba(255,255,255,.07); border: 1px solid #2c2c2c; }
+.sp-tab.on { color: var(--wow-white); background: rgba(255,255,255,.14); border-bottom: 2px solid var(--wow-gold); }
+.sp-tab .n { display: inline-block; min-width: 16px; margin-left: 6px; padding: 0 4px; border-radius: 8px; font-size: 10px; line-height: 14px; background: var(--wow-orange); color: #000; text-shadow: none; }
+.sp-close { width: 22px; height: 22px; border-radius: 3px; border: 1px solid #c79c3a; background: linear-gradient(#b8301e, #6e1208);
+  color: #f5e2b0; font: bold 14px/20px var(--wow-font-ui); text-align: center; flex: none; }
+
+.sp-cards { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; padding: 0 16px; }
+.sp-card { height: 66px; padding: 8px 12px; background: var(--wow-card); border-left: 2px solid #4a4a4a; }
+.sp-card.buy { border-left-color: var(--buy); background: var(--buy-bg); }
+.sp-card .lbl { font-size: 9.5px; letter-spacing: .4px; color: var(--wow-dim); text-transform: uppercase; }
+.sp-card .val { font-size: 17px; margin: 3px 0 2px; }
+.sp-card .val.buy { color: var(--buy); }
+.sp-card .note { font-size: 10px; color: var(--wow-dim); }
+.sp-card.side { border-left-color: #8ab4ff; background: rgba(138, 180, 255, .08); }
+.sp-card.side.bw { border-left-color: #c79c3a; background: rgba(199, 156, 58, .10); }
+.sp-card .val.side { font-size: 14px; margin: 4px 0 3px; }
+.sp-card.rules { padding-top: 6px; }
+.sp-card.rules .rl { display: flex; align-items: center; gap: 5px; font-size: 10.5px; color: #cfcfcf; margin-top: 3px; }
+.sp-card.rules .rl .k { color: var(--wow-dim); width: 78px; }
+
+table.sp-t { width: calc(100% - 32px); margin: 10px 16px 0; border-collapse: collapse; }
+.sp-t th { font: 9.5px var(--wow-font); letter-spacing: .4px; color: var(--wow-dim); text-transform: uppercase; text-align: right; padding: 6px 6px; font-weight: normal; }
+.sp-t th.l, .sp-t td.l { text-align: left; }
+.sp-t td { height: 26px; padding: 0 6px; text-align: right; white-space: nowrap; }
+.sp-t tr.row:hover td { background: rgba(255,255,255,.05); }
+.sp-t td.item { padding-left: 0; }
+.sp-t td.ck { width: 24px; padding: 0 2px 0 0; text-align: center; }
+.sp-t .bar { display: inline-block; width: 4px; height: 18px; vertical-align: middle; margin-right: 4px; }
+.sp-t tr.sig-flip .bar { background: var(--buy); }
+.sp-t td .sub { font-size: 10px; color: var(--wow-dim); margin-left: 4px; }
+.sp-t td .cap { font-size: 9.5px; color: var(--wow-orange); margin-left: 4px; }
+.ic { display: inline-block; width: 18px; height: 18px; vertical-align: middle; margin-right: 6px; border: 1px solid #000; box-shadow: inset 0 0 0 1px rgba(255,255,255,.18); flex: none; }
+.ic.herb { background: linear-gradient(135deg, #b7d6ff, #3d63a8); }
+.ic.fire { background: radial-gradient(circle at 50% 60%, #ffe066, #e2401a 55%, #4a0c04); }
+.ic.potb { background: radial-gradient(circle at 50% 60%, #7ab8ff, #1d3e8a); }
+.ic.crystal { background: linear-gradient(135deg, #fff7a8, #e0b020 60%, #6a4a00); }
+.ic.lotus { background: linear-gradient(135deg, #c8e8ff, #3a5a8a 60%, #10203a); }
+.q1 { color: var(--q-common); }
+.cg { color: var(--coin-g); font-style: normal; } .cs { color: var(--coin-s); font-style: normal; } .cc { color: var(--coin-c); font-style: normal; }
+.up { color: var(--wow-green); } .down { color: var(--wow-red); }
+.dim { color: var(--wow-dim); } .na { color: var(--wow-grey); }
+
+.sp-spacer { flex: 1; }
+.sp-foot { display: flex; align-items: center; gap: 10px; padding: 6px 16px 10px; border-top: 1px solid #333; }
+.sp-hint { flex: 1; font-size: 10px; color: #bdbdbd; line-height: 1.25; }
+.btn { height: 24px; display: flex; align-items: center; justify-content: center; border-radius: 3px; font-size: 12px; padding: 0 10px; flex: none; }
+.btn.red { min-width: 176px; color: var(--wow-gold); border: 1px solid #c79c3a; background: linear-gradient(#a3160a, #5a0802); }
+.btn.off { min-width: 176px; color: var(--wow-grey); border: 1px solid #5a5a5a; background: linear-gradient(#3a3a3a, #222); }
+.btn.sm { min-width: 0; height: 22px; font-size: 11px; }
+.flip-sum { margin: 6px 16px 0; padding: 6px 10px 0; font-size: 11px; color: #cfcfcf; border-top: 1px solid #333; display: flex; gap: 18px; }
+.flip-sum .k { color: var(--wow-dim); }
+.flip-sum .skip { margin-left: auto; color: var(--wow-dim); font-size: 10.5px; }
+.in { display: inline-block; min-width: 34px; border: 1px solid #777; background: rgba(0,0,0,.6); padding: 0 5px; line-height: 14px; text-align: right; font-size: 11px; color: var(--wow-white); }
+
+/* --- Checkbox (the game's UICheckButton look) --- */
+.cb { display: inline-block; width: 16px; height: 16px; vertical-align: middle; position: relative;
+  border: 1px solid #8a7a4a; background: linear-gradient(#262626, #0c0c0c); box-shadow: inset 0 0 0 1px #000; }
+.cb.on::after { content: "✔"; position: absolute; left: 1px; top: -4px; font: bold 15px/20px var(--wow-font-ui); color: var(--wow-gold); }
+.cb.dis { opacity: .4; }
+.st { display: inline-block; width: 14px; height: 14px; flex: none; border-radius: 50%; border: 1px solid #5a5a5a; position: relative; }
+.st.done { border-color: transparent; }
+.st.done::after { content: "✔"; position: absolute; left: 0; top: -4px; font: bold 15px/20px var(--wow-font-ui); color: var(--wow-green); }
+
+/* --- Small window (as the shopping list in Shopping.lua) --- */
+.sl-head { height: 32px; display: flex; align-items: center; padding: 0 8px 0 12px; gap: 8px; }
+.sl-head .sp-name { font-size: 14px; flex: 1; }
+.sl-cols { display: flex; padding: 8px 12px 2px; font-size: 9.5px; letter-spacing: .4px; color: var(--wow-dim); text-transform: uppercase; }
+.sl-cols .c1 { flex: 1; padding-left: 24px; }
+.sl-row { display: flex; align-items: center; height: 26px; padding: 0 12px; gap: 6px; }
+.sl-row:hover { background: rgba(255,255,255,.05); }
+.sl-row .nm { flex: 1; display: flex; align-items: center; overflow: hidden; white-space: nowrap; }
+.sl-row .qty, .sl-row .px { text-align: right; white-space: nowrap; }
+.sl-row .px { font-size: 11px; }
+.sl-row.done .nm span:last-child { color: var(--wow-grey); text-decoration: line-through; }
+.sl-row.done .qty { color: var(--wow-green); }
+.sl-row.done .px { opacity: .55; }
+.sl-row.part .qty b { color: var(--wow-orange); font-weight: normal; }
+.sl-sec { margin: 8px 12px 0; padding-top: 8px; border-top: 1px solid #333; display: flex; align-items: center; gap: 6px; font-size: 11px; }
+.sl-sec .k { color: var(--wow-dim); }
+.sl-sec .sp-fill { flex: 1; }
+.sl-sec .in { min-width: 96px; text-align: left; }
+.sl-note { margin: 4px 12px 0; font-size: 10px; color: #bdbdbd; line-height: 1.3; }
+.chat { position: absolute; left: 24px; bottom: 24px; width: 620px; font: 13px/1.4 var(--wow-font-ui); text-shadow: 1px 1px 0 #000; }
+.chat div { color: #ffff00; }
+.chat .lk { color: var(--q-common); }
+
+/* --- Flip workflow (new) --- */
+.fi { font-size: 11px; } .fi.quick { color: var(--wow-green); } .fi.good { color: var(--wow-gold); } .fi.slow { color: var(--wow-orange); } .fi.trap { color: var(--wow-red); }
+.sp-t tr.row.off td:not(.ck) { opacity: .5; }
+.sp-t th.click { color: #d8d8d8; text-decoration: underline dotted #777; }
+.sp-card.rules .rl + .rl { margin-top: 1px; }
+.recap .warn { color: var(--wow-red); font-size: 10.5px; margin-top: 4px; }
+.confirm { position: relative; width: 320px; padding: 12px; background: rgba(10,10,14,.97); border: 1px solid #5a5a6a; box-shadow: 0 0 0 1px #000, 0 8px 24px rgba(0,0,0,.8);
+  font: 12px/1.4 var(--wow-font); color: var(--wow-white); text-shadow: 1px 1px 0 #000; text-align: center; }
+.confirm .row { display: flex; justify-content: center; gap: 8px; margin-top: 10px; }
+.sp-t th.sorted::after { content: " \25BC"; color: var(--wow-gold); }
+.wf { width: 460px; position: relative; display: flex; flex-direction: column; flex: none;
+  background: var(--wow-bg); border: 1px solid #3c3c3c; box-shadow: 0 0 0 1px #000, 0 6px 18px rgba(0,0,0,.75);
+  font: 12px/1.2 var(--wow-font); color: var(--wow-white); text-shadow: 1px 1px 0 #000; }
+.wf .grip { position: absolute; right: 2px; bottom: 2px; width: 12px; height: 12px; border-right: 2px solid #777; border-bottom: 2px solid #777; }
+.steps { display: flex; margin: 0 12px; gap: 2px; }
+.steps span { flex: 1; text-align: center; font-size: 10px; padding: 4px 0 3px; color: var(--wow-dim); background: rgba(255,255,255,.05); border-bottom: 2px solid #333; }
+.steps span.done { color: var(--wow-green); border-bottom-color: var(--wow-green); }
+.steps span.on { color: var(--wow-white); background: rgba(255,255,255,.12); border-bottom-color: var(--wow-gold); }
+.wf-do { margin: 8px 12px 0; padding: 6px 8px; background: var(--wow-card); border-left: 2px solid var(--wow-gold); font-size: 11px; color: #cfcfcf; line-height: 1.35; }
+.wf-do .big { display: block; font-size: 14px; color: var(--wow-white); margin-bottom: 2px; }
+.wf-do .bar { position: relative; height: 4px; margin: 4px 0 3px; background: #2a2a2a; border: 1px solid #000; }
+.wf-do .bar i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--buy); }
+.wf .sl-cols .c2, .wf .sl-cols .c3, .wf .sl-row .qty, .wf .sl-row .px { width: 84px; text-align: right; }
+.wf .sl-cols .act, .wf .sl-row .act { width: 56px; display: flex; justify-content: flex-end; }
+.wf .sl-row.sel { background: rgba(255, 209, 0, .10); }
+.wf-foot { margin-top: 8px; display: flex; gap: 6px; padding: 6px 12px 10px; border-top: 1px solid #333; align-items: center; min-height: 38px; }
+.wf-foot .grow { flex: 1; font-size: 10px; color: #bdbdbd; }
+.ahwin { width: 560px; height: 420px; flex: none; border: 1px dashed #5a4a30; color: #8a7a5a; display: flex; align-items: center; justify-content: center; font-size: 13px; text-align: center; padding: 20px; }
+.recap { position: absolute; width: 340px; padding: 10px 12px 12px; background: rgba(10,10,14,.97); border: 1px solid #5a5a6a; box-shadow: 0 0 0 1px #000, 0 8px 24px rgba(0,0,0,.8);
+  font: 12px/1.35 var(--wow-font); color: var(--wow-white); text-shadow: 1px 1px 0 #000; z-index: 3; }
+.recap .t { color: var(--wow-gold); font-size: 14px; display: block; margin-bottom: 6px; }
+.recap .kv { display: flex; justify-content: space-between; font-size: 11.5px; padding: 2px 0; }
+.recap .kv .k { color: var(--wow-dim); }
+.recap .tot { border-top: 1px solid #333; margin-top: 4px; padding-top: 4px; }
+.recap .help { font-size: 10.5px; color: #cfcfcf; margin: 6px 0 8px; }
+.recap .row { display: flex; justify-content: flex-end; gap: 6px; }
+</style>
+</head>
+<body>
+<h1>stockpile — flip en cinq étapes : cocher les lignes, puis Buy, Collect, Send, Receive, Sell</h1>
+<p class="intro">Refonte de l'onglet <b>Flip</b> et de la shopping list. Plus de catégories, ni sur Flip ni sur Deals et Goods (gardés, non dessinés) : une seule liste, triée par profit, le plus grand en premier. La fenêtre se rouvre sur le dernier onglet ouvert. L'indicateur de marché devient un <b>indicateur de flip</b> : peut-on acheter à Blackwater et revendre vite à l'hôtel des ventes de sa faction (Quick, Good, Slow, Trap). On coche les lignes ; « Start flip (N) » ouvre la fenêtre du flip, en cinq étapes, qui remplace la shopping list : 1 Buy à Blackwater, 2 Collect au courrier, 3 Send au reroll (automatique), 4 Receive sur le reroll, 5 Sell à l'hôtel de la faction. L'étape en cours est gardée pour tout le compte : on la retrouve après la reconnexion sur l'autre personnage. Fenêtre redimensionnable (poignée en bas à droite, ticket 13) et popup de confirmation avant de poster (ticket 12) supposées acquises. Un seul flip à la fois ; « Cancel flip » à chaque étape, avec confirmation. Textes de l'addon en anglais. Seule largeur dessinée : celle du jeu (fenêtre 1036 px) ; pas de 360 px, ce n'est pas une page web.</p>
+
+<!-- ============ 1. FLIP TAB ============ -->
+<section class="plate">
+  <h2>1. Onglet Flip refondu : sans catégories, trié par profit, les colonnes demandées, trois lignes cochées</h2>
+  <p>Colonnes : Buy (prix Blackwater), Sell (prix de revente visé, « cap » quand plafonné), Market avg (prix de vente moyen TSM), Sold / day, Flip (l'indicateur), Profit each (après les 5 %, et son pourcentage), To buy, Profit (Profit each × To buy). Les deux en-têtes de profit sont cliquables (soulignés en pointillé) : un clic trie par lui, le plus grand en premier ; par défaut Profit each (flèche ▼). Indicateur : Quick (se revend en un jour), Good (en trois jours), Slow (plus long, ou sans données de vente), Trap (prix de faction probablement faux) ; les lignes Slow et Trap sont grisées mais restent cochables. Carte Rules : nouveau réglage Undercut, 1 cuivre par défaut, gardé pour le compte, utilisé à l'étape Sell. Pendant un flip en cours, le bouton du pied devient « Open flip » (un seul flip à la fois, les cases sont grisées). Clic sur la ligne hors de la case : recherche de l'objet, comme aujourd'hui. Cocher n'ouvre plus rien : « Start flip (3) » dans le pied ouvre la fenêtre du flip à l'étape Buy avec les trois lignes cochées.</p>
+  <div class="scene">
+  <div class="sp">
+    <div class="sp-head">
+      <span class="sp-name">Stockpile</span><span class="sp-sub">Buy low, sell high</span>
+      <div class="sp-tabs"><span class="sp-tab">Deals<span class="n">5</span></span><span class="sp-tab">Goods</span><span class="sp-tab on">Flip<span class="n">5</span></span></div>
+      <span class="sp-close">×</span>
+    </div>
+    <div class="sp-cards">
+      <div class="sp-card side"><div class="lbl">Horde auction house</div><div class="val side">scanned 25 min ago</div><div class="note">3,812 items · today 11:58</div></div>
+      <div class="sp-card side bw"><div class="lbl">Blackwater auction house</div><div class="val side">scanned 3 min ago</div><div class="note">1,406 items · today 12:20</div></div>
+      <div class="sp-card rules"><div class="lbl">Rules</div>
+        <div class="rl"><span class="k">Sold per day</span>at least <span class="in">1</span></div>
+        <div class="rl"><span class="k">Profit</span>at least <span class="in">10</span>% each, <span class="in">1g</span> a line</div>
+        <div class="rl"><span class="k">Undercut</span>sell <span class="in">1c</span> under the lowest</div>
+      </div>
+      <div class="sp-card buy"><div class="lbl">Flips</div><div class="val buy">5 flips · 225<i class="cg">g</i> 10<i class="cs">s</i></div><div class="note"><span class="up">+116g 34s</span> expected after the 5% cut</div></div>
+    </div>
+    <table class="sp-t">
+      <tr><th></th><th class="l" style="padding-left:30px">Item</th><th>Buy</th><th>Sell</th><th>Market avg</th><th>Sold / day</th><th>Flip</th><th class="sorted click">Profit each</th><th>To buy</th><th class="click">Profit</th></tr>
+      <tr class="row sig-flip"><td class="ck"><span class="cb on"></span></td><td class="l item"><span class="bar"></span><span class="ic lotus"></span><span class="q1">Black Lotus</span></td><td>12<i class="cg">g</i> 40<i class="cs">s</i></td><td>19<i class="cg">g</i> 80<i class="cs">s</i></td><td>17<i class="cg">g</i> 10<i class="cs">s</i></td><td>4.2</td><td><span class="fi quick">Quick</span></td><td class="up">+6<i class="cg">g</i> 41<i class="cs">s</i><span class="sub">52%</span></td><td>6</td><td class="up">+38<i class="cg">g</i> 46<i class="cs">s</i></td></tr>
+      <tr class="row sig-flip"><td class="ck"><span class="cb on"></span></td><td class="l item"><span class="bar"></span><span class="ic crystal"></span><span class="q1">Arcane Crystal</span></td><td>9<i class="cg">g</i> 75<i class="cs">s</i></td><td>15<i class="cg">g</i> 12<i class="cs">s</i><span class="cap">cap</span></td><td>12<i class="cg">g</i> 60<i class="cs">s</i></td><td>2.1</td><td><span class="fi good">Good</span></td><td class="up">+4<i class="cg">g</i> 61<i class="cs">s</i><span class="sub">47%</span></td><td>6</td><td class="up">+27<i class="cg">g</i> 66<i class="cs">s</i></td></tr>
+      <tr class="row sig-flip off"><td class="ck"><span class="cb"></span></td><td class="l item"><span class="bar"></span><span class="ic fire"></span><span class="q1">Essence of Fire</span></td><td>3<i class="cg">g</i> 10<i class="cs">s</i></td><td>5<i class="cg">g</i> 20<i class="cs">s</i></td><td>4<i class="cg">g</i> 90<i class="cs">s</i></td><td>1.2</td><td><span class="fi slow">Slow</span></td><td class="up">+1<i class="cg">g</i> 84<i class="cs">s</i><span class="sub">59%</span></td><td>3</td><td class="up">+5<i class="cg">g</i> 52<i class="cs">s</i></td></tr>
+      <tr class="row sig-flip"><td class="ck"><span class="cb on"></span></td><td class="l item"><span class="bar"></span><span class="ic potb"></span><span class="q1">Major Mana Potion</span></td><td>82<i class="cs">s</i></td><td>1<i class="cg">g</i> 52<i class="cs">s</i></td><td>1<i class="cg">g</i> 38<i class="cs">s</i></td><td>18</td><td><span class="fi quick">Quick</span></td><td class="up">+62<i class="cs">s</i> 40<i class="cc">c</i><span class="sub">76%</span></td><td>50</td><td class="up">+31<i class="cg">g</i> 20<i class="cs">s</i></td></tr>
+      <tr class="row sig-flip"><td class="ck"><span class="cb"></span></td><td class="l item"><span class="bar"></span><span class="ic herb"></span><span class="q1">Dreamfoil</span></td><td>21<i class="cs">s</i></td><td>30<i class="cs">s</i></td><td>29<i class="cs">s</i></td><td>60</td><td><span class="fi quick">Quick</span></td><td class="up">+7<i class="cs">s</i> 50<i class="cc">c</i><span class="sub">36%</span></td><td>180</td><td class="up">+13<i class="cg">g</i> 50<i class="cs">s</i></td></tr>
+      <tr class="row sig-flip off"><td class="ck"><span class="cb"></span></td><td class="l item"><span class="bar"></span><span class="ic fire"></span><span class="q1">Elemental Fire</span></td><td>41<i class="cs">s</i></td><td>1<i class="cg">g</i> 90<i class="cs">s</i></td><td>58<i class="cs">s</i></td><td>0.1</td><td><span class="fi trap">Trap</span></td><td class="up">+1<i class="cg">g</i> 39<i class="cs">s</i><span class="sub">339%</span></td><td>2</td><td class="up">+2<i class="cg">g</i> 78<i class="cs">s</i></td></tr>
+    </table>
+    <div class="sp-spacer"></div>
+    <div class="flip-sum"><span><span class="k">Ticked:</span> 3 lines, 62 items</span><span><span class="k">To spend:</span> 173<i class="cg">g</i> 90<i class="cs">s</i></span><span><span class="k">Expected profit:</span> <span class="up">+97<i class="cg">g</i> 34<i class="cs">s</i></span></span><span class="skip">Skipped: 7 sell under 1 a day · 4 profit too low</span></div>
+    <div class="sp-foot">
+      <div class="sp-hint">Tick the lines to flip, then Start flip. Click a line to search the item at this auction house.<br>Flip: Quick sells within a day at home, Good within 3 days, Slow takes longer, Trap is a fake home price.</div>
+      <span class="btn red">Start flip (3)</span>
+      <span class="btn red sm">Rescan</span>
+      <span class="btn red">Scan Blackwater</span>
+    </div>
+  </div>
+  </div>
+</section>
+
+<!-- ============ 2. STEP 1 BUY ============ -->
+<section class="plate">
+  <h2>2. Étape 1, Buy : la liste à acheter, achat partiel accepté</h2>
+  <p>À Blackwater. La fenêtre du flip (à part, déplaçable, redimensionnable) remplace la shopping list. Clic sur une ligne : recherche de l'objet dans la fenêtre native de l'hôtel des ventes, la personne achète à la main ; la ligne cliquée est surlignée. Chaque achat est détecté et compté, comme aujourd'hui. Major Mana Potion : 30 sur 50, en orange. « Done buying » valide l'étape même partielle : la suite ne porte que sur ce qui a été acheté (6 + 6 + 30 = 42). Les lignes restant à acheter passent en haut, les achetées en dessous.</p>
+  <div class="scene" style="padding-bottom:80px">
+  <div class="ahwin">fenêtre native de l'hôtel des ventes (inchangée)<br>recherche « Major Mana Potion » lancée par le clic sur la ligne</div>
+  <div class="wf">
+    <div class="sl-head"><span class="sp-name">Flip</span><span class="sp-close">×</span></div>
+    <div class="steps"><span class="on">1 Buy</span><span>2 Collect</span><span>3 Send</span><span>4 Receive</span><span>5 Sell</span></div>
+    <div class="wf-do"><span class="big">Buy at the Blackwater auction house</span>Click a line to search it and buy by hand: purchases count themselves.<div class="bar"><i style="width:68%"></i></div>Bought 42 of 62 · spent 128<i class="cg">g</i> 20<i class="cs">s</i></div>
+    <div class="sl-cols"><span class="c1">Item</span><span class="c2">Bought</span><span class="c3">Max each</span></div>
+    <div class="sl-row sel part"><span class="st"></span><span class="nm"><span class="ic potb"></span><span class="q1">Major Mana Potion</span></span><span class="qty"><b>30</b> / 50</span><span class="px">82<i class="cs">s</i></span></div>
+    <div class="sl-row done"><span class="st done"></span><span class="nm"><span class="ic lotus"></span><span>Black Lotus</span></span><span class="qty">6 / 6</span><span class="px">12<i class="cg">g</i> 40<i class="cs">s</i></span></div>
+    <div class="sl-row done"><span class="st done"></span><span class="nm"><span class="ic crystal"></span><span>Arcane Crystal</span></span><span class="qty">6 / 6</span><span class="px">9<i class="cg">g</i> 75<i class="cs">s</i></span></div>
+    <div class="wf-foot"><span class="grow">Bought less than planned? Done buying goes on with what you have.</span><span class="btn off sm">Cancel flip</span><span class="btn red sm">Done buying</span></div>
+    <span class="grip"></span>
+  </div>
+  <div class="chat"><div>Stockpile: bought 10 <span class="lk">[Major Mana Potion]</span>, 30 of 50.</div></div>
+  </div>
+</section>
+
+<!-- ============ 3. STEP 2 COLLECT ============ -->
+<section class="plate">
+  <h2>3. Étape 2, Collect : relever le courrier de l'acheteur</h2>
+  <p>Les achats arrivent par courrier. La personne ouvre la boîte aux lettres et prend tout à la main. La fenêtre compte ce qui est déjà dans les sacs. « Next » passe à l'envoi, actif même si tout n'est pas arrivé (l'étape 3 n'envoie que ce qui est dans les sacs).</p>
+  <div class="scene">
+  <div class="wf">
+    <div class="sl-head"><span class="sp-name">Flip</span><span class="sp-close">×</span></div>
+    <div class="steps"><span class="done">1 Buy</span><span class="on">2 Collect</span><span>3 Send</span><span>4 Receive</span><span>5 Sell</span></div>
+    <div class="wf-do"><span class="big">Take your purchases from the mailbox</span>Open a mailbox and take every auction house mail.<div class="bar"><i style="width:86%"></i></div>In your bags: 36 of 42</div>
+    <div class="sl-cols"><span class="c1">Item</span><span class="c2">In bags</span><span class="c3">Bought</span></div>
+    <div class="sl-row part"><span class="st"></span><span class="nm"><span class="ic potb"></span><span class="q1">Major Mana Potion</span></span><span class="qty"><b>24</b></span><span class="px">30</span></div>
+    <div class="sl-row done"><span class="st done"></span><span class="nm"><span class="ic lotus"></span><span>Black Lotus</span></span><span class="qty">6</span><span class="px">6</span></div>
+    <div class="sl-row done"><span class="st done"></span><span class="nm"><span class="ic crystal"></span><span>Arcane Crystal</span></span><span class="qty">6</span><span class="px">6</span></div>
+    <div class="wf-foot"><span class="grow">Next sends what is in your bags to your alt.</span><span class="btn off sm">Cancel flip</span><span class="btn red sm">Next</span></div>
+    <span class="grip"></span>
+  </div>
+  </div>
+</section>
+
+<!-- ============ 4. STEP 3 SEND ============ -->
+<section class="plate">
+  <h2>4. Étape 3, Send : envoi automatique au reroll</h2>
+  <p>Toujours à la boîte aux lettres. Le nom du reroll est réglé une fois (champ Alt, gardé pour tout le compte). « Send to Gromthar » attache depuis les sacs ce qui a été acheté, jamais plus, 12 piles par courrier, et envoie ; au-delà de 12 piles, un clic par courrier. Une fois tout parti, l'étape passe seule à Receive. Sans reroll réglé : « Set your alt first », grisé.</p>
+  <div class="scene" style="padding-bottom:80px">
+  <div class="wf">
+    <div class="sl-head"><span class="sp-name">Flip</span><span class="sp-close">×</span></div>
+    <div class="steps"><span class="done">1 Buy</span><span class="done">2 Collect</span><span class="on">3 Send</span><span>4 Receive</span><span>5 Sell</span></div>
+    <div class="wf-do"><span class="big">Send everything to your alt</span>42 items in 9 stacks: 1 mail.</div>
+    <div class="sl-cols"><span class="c1">Item</span><span class="c2">To send</span><span class="c3">Sent</span></div>
+    <div class="sl-row"><span class="st"></span><span class="nm"><span class="ic potb"></span><span class="q1">Major Mana Potion</span></span><span class="qty">30</span><span class="px">0</span></div>
+    <div class="sl-row"><span class="st"></span><span class="nm"><span class="ic lotus"></span><span class="q1">Black Lotus</span></span><span class="qty">6</span><span class="px">0</span></div>
+    <div class="sl-row"><span class="st"></span><span class="nm"><span class="ic crystal"></span><span class="q1">Arcane Crystal</span></span><span class="qty">6</span><span class="px">0</span></div>
+    <div class="sl-sec"><span class="k">Alt:</span><span class="in">Gromthar</span><span class="sp-fill"></span><span class="btn red sm">Send to Gromthar</span></div>
+    <div class="sl-note">Same faction and same realm only. Then log on Gromthar.</div>
+    <div class="wf-foot"><span class="grow"></span><span class="btn off sm">Cancel flip</span></div>
+    <span class="grip"></span>
+  </div>
+  <div class="chat"><div>Stockpile: (after the click) sent to Gromthar: 30 <span class="lk">[Major Mana Potion]</span>, 6 <span class="lk">[Black Lotus]</span>, 6 <span class="lk">[Arcane Crystal]</span>.</div></div>
+  </div>
+</section>
+
+<!-- ============ 5. STEP 4 RECEIVE ============ -->
+<section class="plate">
+  <h2>5. Étape 4, Receive : sur le reroll, relever le courrier</h2>
+  <p>Déconnexion, connexion sur Gromthar : la fenêtre du flip s'ouvre à l'étape Receive (gardée pour le compte). La personne prend le courrier à la main ; chaque objet arrivé dans les sacs de Gromthar compte sur sa ligne. Tout reçu : l'étape passe seule à Sell. Sur un autre personnage que Gromthar, la carte dit de se connecter sur Gromthar.</p>
+  <div class="scene">
+  <div class="wf">
+    <div class="sl-head"><span class="sp-name">Flip</span><span class="sp-close">×</span></div>
+    <div class="steps"><span class="done">1 Buy</span><span class="done">2 Collect</span><span class="done">3 Send</span><span class="on">4 Receive</span><span>5 Sell</span></div>
+    <div class="wf-do"><span class="big">Take the mail on Gromthar</span>Open a mailbox and take the mail you sent yourself.<div class="bar"><i style="width:29%"></i></div>Received 12 of 42</div>
+    <div class="sl-cols"><span class="c1">Item</span><span class="c2">Received</span><span class="c3">Sent</span></div>
+    <div class="sl-row"><span class="st"></span><span class="nm"><span class="ic potb"></span><span class="q1">Major Mana Potion</span></span><span class="qty">0</span><span class="px">30</span></div>
+    <div class="sl-row done"><span class="st done"></span><span class="nm"><span class="ic lotus"></span><span>Black Lotus</span></span><span class="qty">6</span><span class="px">6</span></div>
+    <div class="sl-row done"><span class="st done"></span><span class="nm"><span class="ic crystal"></span><span>Arcane Crystal</span></span><span class="qty">6</span><span class="px">6</span></div>
+    <div class="wf-foot"><span class="grow">Goes on to Sell once everything is in your bags.</span><span class="btn off sm">Cancel flip</span></div>
+    <span class="grip"></span>
+  </div>
+  </div>
+</section>
+
+<!-- ============ 6. STEP 5 SELL + RECAP ============ -->
+<section class="plate">
+  <h2>6. Étape 5, Sell : à l'hôtel de la Horde, le récap avant de poster</h2>
+  <p>Tout ce qui a été acheté et reste à vendre, avec le prix payé. Un clic sur « Sell » lit à l'instant le prix le plus bas de l'objet à cet hôtel des ventes (jamais le prix d'un scan), la ligne dit « Reading… » pendant la lecture, puis le récap s'ouvre : quantité (modifiable), prix le plus bas maintenant, prix de mise (sous-cotation réglée dans Rules, 1 cuivre par défaut), total après les 5 %, profit sur le prix payé. « Post » pose les objets après la popup de confirmation (ticket 12). Une ligne postée en entier se coche ; tout posté, le flip est fini et la fenêtre propose « New flip ». Hors de l'hôtel de la faction : « Go to the Horde auction house », boutons Sell grisés.</p>
+  <div class="scene" style="padding-right:300px">
+  <div class="wf">
+    <div class="sl-head"><span class="sp-name">Flip</span><span class="sp-close">×</span></div>
+    <div class="steps"><span class="done">1 Buy</span><span class="done">2 Collect</span><span class="done">3 Send</span><span class="done">4 Receive</span><span class="on">5 Sell</span></div>
+    <div class="wf-do"><span class="big">Sell at the Horde auction house</span>Sell reads the lowest price now and undercuts it.<div class="bar"><i style="width:14%"></i></div>Posted 6 of 42</div>
+    <div class="sl-cols"><span class="c1">Item</span><span class="c2">To sell</span><span class="c3">Paid each</span><span class="act"></span></div>
+    <div class="sl-row sel"><span class="st"></span><span class="nm"><span class="ic potb"></span><span class="q1">Major Mana Potion</span></span><span class="qty">30</span><span class="px">80<i class="cs">s</i></span><span class="act"><span class="btn red sm">Sell</span></span></div>
+    <div class="sl-row"><span class="st"></span><span class="nm"><span class="ic crystal"></span><span class="q1">Arcane Crystal</span></span><span class="qty">6</span><span class="px">9<i class="cg">g</i> 60<i class="cs">s</i></span><span class="act"><span class="btn red sm">Sell</span></span></div>
+    <div class="sl-row done"><span class="st done"></span><span class="nm"><span class="ic lotus"></span><span>Black Lotus</span></span><span class="qty">6 posted</span><span class="px">12<i class="cg">g</i> 35<i class="cs">s</i></span><span class="act"></span></div>
+    <div class="wf-foot"><span class="grow">Prices are read at the moment you click Sell, never from a scan.</span><span class="btn off sm">Cancel flip</span></div>
+    <span class="grip"></span>
+  </div>
+  <div class="recap" style="left:500px; top:60px">
+    <span class="t">Sell Major Mana Potion</span>
+    <div class="kv"><span class="k">Quantity</span><span><span class="in">30</span></span></div>
+    <div class="kv"><span class="k">Lowest now (read just now)</span><span>1<i class="cg">g</i> 49<i class="cs">s</i> 80<i class="cc">c</i></span></div>
+    <div class="kv"><span class="k">Your price each (1c under)</span><span>1<i class="cg">g</i> 49<i class="cs">s</i> 79<i class="cc">c</i></span></div>
+    <div class="kv"><span class="k">Duration</span><span>24 h</span></div>
+    <div class="kv tot"><span class="k">You get after the 5% cut</span><span>42<i class="cg">g</i> 69<i class="cs">s</i></span></div>
+    <div class="kv"><span class="k">Profit on what you paid</span><span class="up">+18<i class="cg">g</i> 69<i class="cs">s</i></span></div>
+    <div class="help">The price is read now, not from a scan. Post asks for confirmation.</div>
+    <div class="row"><span class="btn off sm">Cancel</span><span class="btn red sm">Post</span></div>
+  </div>
+  </div>
+</section>
+
+<!-- ============ 7. SELL UNDER COST ============ -->
+<section class="plate">
+  <h2>7. Étape 5, Sell : le prix du moment est sous le prix payé</h2>
+  <p>Arcane Crystal : le plus bas maintenant à 9g 70s, payé 9g 60s ; après les 5 % la vente perd de l'argent. Le récap le dit en rouge (perte en or), « Post » reste possible (la personne décide : attendre ou vendre quand même) ; la popup de confirmation rappelle la perte.</p>
+  <div class="scene">
+  <div class="recap" style="position:relative">
+    <span class="t">Sell Arcane Crystal</span>
+    <div class="kv"><span class="k">Quantity</span><span><span class="in">6</span></span></div>
+    <div class="kv"><span class="k">Lowest now (read just now)</span><span>9<i class="cg">g</i> 70<i class="cs">s</i></span></div>
+    <div class="kv"><span class="k">Your price each (1c under)</span><span>9<i class="cg">g</i> 69<i class="cs">s</i> 99<i class="cc">c</i></span></div>
+    <div class="kv"><span class="k">Duration</span><span>24 h</span></div>
+    <div class="kv tot"><span class="k">You get after the 5% cut</span><span>55<i class="cg">g</i> 28<i class="cs">s</i></span></div>
+    <div class="kv"><span class="k">Profit on what you paid</span><span class="down">−2<i class="cg">g</i> 31<i class="cs">s</i></span></div>
+    <div class="warn">Under what you paid: you lose 2g 31s after the cut. Wait for a better price, or post anyway.</div>
+    <div class="row" style="margin-top:8px"><span class="btn off sm">Cancel</span><span class="btn red sm">Post anyway</span></div>
+  </div>
+  </div>
+</section>
+
+<!-- ============ 8. CANCEL FLIP ============ -->
+<section class="plate">
+  <h2>8. « Cancel flip », à n'importe quelle étape : confirmation</h2>
+  <p>Un seul flip à la fois. « Cancel flip » est dans le pied de chaque étape ; il demande confirmation. Confirmé : le flip s'arrête, rien n'est vendu ni renvoyé, les objets restent où ils sont, l'onglet Flip permet d'en lancer un nouveau. Ici à l'étape Send.</p>
+  <div class="scene">
+  <div class="wf">
+    <div class="sl-head"><span class="sp-name">Flip</span><span class="sp-close">×</span></div>
+    <div class="steps"><span class="done">1 Buy</span><span class="done">2 Collect</span><span class="on">3 Send</span><span>4 Receive</span><span>5 Sell</span></div>
+    <div class="wf-do"><span class="big">Send everything to your alt</span>42 items in 9 stacks: 1 mail.</div>
+    <div class="wf-foot"><span class="grow"></span><span class="btn off sm">Cancel flip</span></div>
+    <span class="grip"></span>
+  </div>
+  <div class="confirm">Cancel this flip?<br><span class="dim" style="font-size:11px">42 items bought stay where they are: nothing is sent or sold.</span>
+    <div class="row"><span class="btn red sm">Cancel flip</span><span class="btn off sm">Keep going</span></div>
+  </div>
+  </div>
+</section>
+</body>
+</html>

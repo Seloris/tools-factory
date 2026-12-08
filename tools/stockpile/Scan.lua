@@ -70,7 +70,7 @@ function nextDepth()
   if not id then
     local r = run
     stop()
-    r.onDone(r.items, r.count)
+    r.onDone(r.items, r.count, r.answered)
     if r.after then Scan.price(r.after[1], r.after[2]) end   -- a post search asked while this one ran
     return
   end
@@ -102,22 +102,23 @@ end
 local function onDepth(event, arg)
   local id = run.wanted[run.done + 1]
   if not run.token or not id then return end
-  local levels, Core = {}, ns.Core
+  local levels, Core, others = {}, ns.Core, run.mine or run.others
   if event == "COMMODITY_SEARCH_RESULTS_UPDATED" then
     if arg ~= id then return end
     for i = 1, C_AuctionHouse.GetNumCommoditySearchResults(id) do
       local l = C_AuctionHouse.GetCommoditySearchResultInfo(id, i)
-      if l then Core.depthAdd(levels, l.unitPrice, l.quantity - (run.mine and l.numOwnerItems or 0)) end
+      if l then Core.depthAdd(levels, l.unitPrice, l.quantity - (others and l.numOwnerItems or 0)) end
     end
   else
     if type(arg) ~= "table" or arg.itemID ~= id then return end
     for i = 1, C_AuctionHouse.GetNumItemSearchResults(arg) do
       local l = C_AuctionHouse.GetItemSearchResultInfo(arg, i)
-      if l and l.buyoutAmount and l.quantity and l.quantity > 0 and not (run.mine and l.containsOwnerItem) then
+      if l and l.buyoutAmount and l.quantity and l.quantity > 0 and not (others and l.containsOwnerItem) then
         Core.depthAdd(levels, math.floor(l.buyoutAmount / l.quantity), l.quantity)
       end
     end
   end
+  run.answered[id] = true
   if #levels > 0 then run.items[id][3] = levels end   -- nothing read (a gear item's base key): the lowest stands
   skipDepth()
 end
@@ -190,11 +191,13 @@ function Scan.rescan(ids, handlers)
 end
 
 -- The price depth of ids, written into items (a scan's, in place: a search stopped midway keeps the depths read);
--- handlers: onProgress(0, searched, wanted), onDone(), onStop(reason).
-function Scan.depth(items, ids, handlers)
+-- others: the character's own listings left out (the flip's Sell must not undercut them);
+-- handlers: onProgress(0, searched, wanted), onDone(items, count, answered: { [id] = true } for the ids that got an
+-- answer), onStop(reason).
+function Scan.depth(items, ids, handlers, others)
   if run then return end
   begin(handlers)
-  run.items = items
+  run.items, run.others, run.answered = items, others, {}
   run.token, run.wanted, run.done = nil, ids, 0
   nextDepth()
 end
@@ -210,7 +213,7 @@ function Scan.price(id, handlers)
   end
   if run then return end
   begin(handlers)
-  run.mine, run.items, run.wanted, run.done = true, { [id] = {} }, { id }, 0
+  run.mine, run.items, run.answered, run.wanted, run.done = true, { [id] = {} }, {}, { id }, 0
   nextDepth()
   return true
 end

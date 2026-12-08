@@ -374,38 +374,6 @@ function Core.rescanMerge(items, ids, rows)
   return n
 end
 
--- Item categories, in display order; an item's comes from its class and subclass (Trade Goods 7 / Herb 9,
--- Consumable 0, Weapon 2, Armor 4), anything else, or info not loaded yet, is Misc.
-Core.CATEGORIES = { "plants", "elixirs", "misc", "equipment" }
-function Core.category(classID, subclassID)
-  if classID == 7 and subclassID == 9 then return "plants" end
-  if classID == 0 then return "elixirs" end
-  if classID == 2 or classID == 4 then return "equipment" end
-  return "misc"
-end
-
--- The rows grouped by category: a header { header = category, count } above its rows, which keep their order;
--- a folded category shows its header only, an empty one nothing.
-function Core.group(rows, catOf, folded)
-  local by = {}
-  for _, r in ipairs(rows) do
-    local c = catOf(r)
-    by[c] = by[c] or {}
-    by[c][#by[c] + 1] = r
-  end
-  local out = {}
-  for _, c in ipairs(Core.CATEGORIES) do
-    local list = by[c]
-    if list then
-      out[#out + 1] = { header = c, count = #list }
-      if not folded[c] then
-        for _, r in ipairs(list) do out[#out + 1] = r end
-      end
-    end
-  end
-  return out
-end
-
 -- "scanned 25 min ago", and whether the scan is old.
 function Core.scanAge(seconds)
   local L, m = ns.L, floor(seconds / 60)
@@ -422,10 +390,10 @@ function Core.perDay(n)
   return format("%d", floor(n + 0.5))
 end
 
--- A rule typed in the Rules card, nil when it does not read: sold per day and percent as numbers, gold as money.
+-- A rule typed in the Rules card, nil when it does not read: sold per day and percent as numbers, gold and undercut as money.
 function Core.ruleValue(key, text)
   local v
-  if key == "gold" then v = Core.parseMoney(text) else v = tonumber(text) end
+  if key == "gold" or key == "undercut" then v = Core.parseMoney(text) else v = tonumber(text) end
   if v and v >= 0 then return v end
 end
 
@@ -465,10 +433,11 @@ function Core.flips(bw, home, rules, stats)
           if n == 0 or gate < rules.gold then
             t.low = t.low + 1
           else
+            local m = Core.market(h[1], avg, sold, rate, n, h[2])   -- days: what is listed at home, plus what is bought
             t.list[#t.list + 1] = { id = id, buy = buy, top = top, listed = listed, home = h[1], homeListed = h[2],
               target = target, capped = cap < h[1], cap = cap, avg = avg, sold = sold, each = total / n, pct = total / cost,
               n = n, all = n < days, single = b[3] ~= nil and used == 1 and n < days, blind = b[3] == nil, cost = cost, total = total,
-              indicator = Core.market(h[1], avg, sold, rate, n, Core.ahead(h[3], h[1])) }
+              indicator = m, kind = Core.flipKind(m) }
             t.spend, t.profit = t.spend + cost, t.profit + total
           end
         end
@@ -484,15 +453,19 @@ end
 
 -- TradeSkillMaster group import string, in TSM's plain group list format ("group:{path}", then item strings, comma
 -- separated): one item per id; nil without ids, as TSM refuses a list without items.
-function Core.tsmImport(ids, group)
+function Core.tsmImport(ids)
   if #ids == 0 then return nil end
-  local parts = { "group:" .. (group or "Selo Stockpile") }
+  local parts = { "group:Selo Stockpile" }
   for _, id in ipairs(ids) do parts[#parts + 1] = format("i:%d", id) end
   return table.concat(parts, ",")
 end
 
--- Shopping list -----------------------------------------------------------------
--- A line: { id, n (quantity to buy), max (most to pay each, copper), bought, sent (mailed to the alt), spent (copper) }.
+-- Flip ------------------------------------------------------------------------
+-- A line: { id, n (quantity to buy), max (most to pay each, copper), bought, spent (copper), toSend (what Collect found in
+-- the bags, up to bought), sent (mailed to the alt), received (on the alt), posted }.
+-- The flip (StockpileDB.shopping): { lines, step (1 Buy, 2 Collect, 3 Send, 4 Receive, 5 Sell, 6 done; nil: none), base
+-- (the alt's bag counts when it first saw Receive) }; a line also keeps held (the buyer's bags at the start) and unknown
+-- (a purchase whose price was not read).
 
 function Core.listFind(lines, id)
   for i, line in ipairs(lines) do
@@ -504,22 +477,9 @@ end
 function Core.listAdd(lines, id, n, maxEach)
   local line = Core.listFind(lines, id)
   if line then return line end
-  line = { id = id, n = n, max = maxEach, bought = 0, sent = 0, spent = 0 }
+  line = { id = id, n = n, max = maxEach, bought = 0, spent = 0, toSend = 0, sent = 0, received = 0, posted = 0 }
   lines[#lines + 1] = line
   return line
-end
-
-function Core.listRemove(lines, id)
-  local _, i = Core.listFind(lines, id)
-  if i then table.remove(lines, i) end
-end
-
--- Unticking a flip removes its line only while nothing of it is bought: true when removed.
-function Core.listUntick(lines, id)
-  local line = Core.listFind(lines, id)
-  if not line or line.bought > 0 then return false end
-  Core.listRemove(lines, id)
-  return true
 end
 
 -- A purchase of a listed item; nil when the item is not listed. Buying over the quantity still counts.
@@ -527,20 +487,156 @@ function Core.listBuy(lines, id, qty, paid)
   local line = Core.listFind(lines, id)
   if not line then return nil end
   line.bought, line.spent = line.bought + qty, line.spent + (paid or 0)
+  if not paid then line.unknown = true end   -- a price not read: the paid each is unknown
   return line
 end
 
 function Core.listDone(line) return line.bought >= line.n end
 
--- The quantity to buy typed in the list: a whole number from 1; false (unchanged) otherwise.
-function Core.listSetQty(line, text)
-  local n = tonumber((text or ""):match("^%s*(%d+)%s*$") or "")
-  if not n or n < 1 then return false end
-  line.n = n
+-- nil with nothing bought, or a purchase whose price was not read.
+function Core.paidEach(line) return line.bought > 0 and not line.unknown and line.spent / line.bought or nil end
+
+-- The flip indicator: trap on a fake home price, else quick within a day of sales, good within 3, slow longer or unknown.
+function Core.flipKind(m)
+  if m and m.kind == "trap" then return "trap" end
+  local days = m and m.days
+  if days and days <= MARKET.hotDays then return "quick" end
+  if days and days <= MARKET.goodDays then return "good" end
+  return "slow"
+end
+
+-- The flips ticked (picks: { [id] = true }), in the list's order: rows, items to buy, cost and profit.
+function Core.picked(list, picks)
+  local t = { rows = {}, items = 0, spend = 0, profit = 0 }
+  for _, r in ipairs(list) do
+    if picks[r.id] then
+      t.rows[#t.rows + 1] = r
+      t.items, t.spend, t.profit = t.items + r.n, t.spend + r.cost, t.profit + r.total
+    end
+  end
+  return t
+end
+
+local function keepLines(fl, test)
+  for i = #fl.lines, 1, -1 do
+    if not test(fl.lines[i]) then table.remove(fl.lines, i) end
+  end
+end
+
+-- One flip at a time: false while one goes on, or with nothing ticked. Each line keeps what the bags held at the start
+-- (held), so that Collect counts only what came since.
+function Core.flipStart(fl, rows, have)
+  if fl.step or #rows == 0 then return false end
+  fl.lines, fl.base = {}, nil
+  for _, r in ipairs(rows) do Core.listAdd(fl.lines, r.id, r.n, r.top).held = have(r.id) end
+  fl.step = 1
   return true
 end
 
--- After the shopping list's price depth search: each line still to buy whose item now has its depth and is still a flip
+-- What reached the bags since the flip started, up to what was bought.
+local function collected(l, have) return min(max(0, have(l.id) - (l.held or 0)), l.bought) end
+
+-- Purchases count at the Buy step only.
+function Core.flipBuy(fl, id, qty, paid)
+  if fl.step ~= 1 then return nil end
+  return Core.listBuy(fl.lines, id, qty, paid)
+end
+
+-- Done buying, even partly: the lines with nothing bought leave; false while nothing is bought.
+function Core.flipDoneBuying(fl)
+  if fl.step ~= 1 then return false end
+  local any = false
+  for _, l in ipairs(fl.lines) do any = any or l.bought > 0 end
+  if not any then return false end
+  keepLines(fl, function(l) return l.bought > 0 end)
+  fl.step = 2
+  return true
+end
+
+-- Next at Collect: what reached the bags (have(id)) since the start, up to bought, is what is sent and sold; a line with
+-- none leaves.
+function Core.flipCollected(fl, have)
+  if fl.step ~= 2 then return false end
+  local any = false
+  for _, l in ipairs(fl.lines) do any = any or collected(l, have) > 0 end
+  if not any then return false end
+  for _, l in ipairs(fl.lines) do l.toSend = collected(l, have) end
+  keepLines(fl, function(l) return l.toSend > 0 end)
+  fl.step = 3
+  return true
+end
+
+-- Send, Receive and Sell end by themselves once every line is sent, received or posted.
+function Core.flipAdvance(fl)
+  local s = fl.step
+  if s ~= 3 and s ~= 4 and s ~= 5 then return end
+  for _, l in ipairs(fl.lines) do
+    if (s == 3 and l.sent < l.toSend) or (s == 4 and l.received < l.sent) or (s == 5 and l.posted < l.received) then return end
+  end
+  fl.step = s + 1
+end
+
+-- On the alt at Receive: the first call records its bag counts, then what is over them counts as received, never more
+-- than sent, never lowered.
+-- shortcut: the baseline is the alt's bags at its first look at Receive, and an item it gets elsewhere meanwhile counts as
+-- received; track the mails taken if it ever matters.
+function Core.flipReceive(fl, have)
+  if fl.step ~= 4 then return end
+  if not fl.base then
+    fl.base = {}
+    for _, l in ipairs(fl.lines) do fl.base[l.id] = have(l.id) end
+  end
+  for _, l in ipairs(fl.lines) do
+    l.received = max(l.received, min(l.sent, max(0, have(l.id) - (fl.base[l.id] or 0))))
+  end
+  Core.flipAdvance(fl)
+end
+
+function Core.flipPosted(fl, id, n)
+  local l = Core.listFind(fl.lines, id)
+  if not l then return end
+  l.posted = l.posted + n
+  Core.flipAdvance(fl)
+end
+
+-- Cancel flip, and New flip once done: nothing left of it.
+function Core.flipCancel(fl) fl.lines, fl.step, fl.base = {}, nil, nil end
+
+-- The step's lines: { line, a, b }, those still to do first, then the done ones, each in order; got of total for the
+-- card. a, b: bought / to buy, in bags / bought, to send / sent, received / sent, to sell / paid each.
+function Core.flipView(fl, have)
+  local t = { open = {}, done = {}, got = 0, total = 0 }
+  local s = fl.step
+  for _, l in ipairs(fl.lines) do
+    local a, b, got, of
+    if s == 1 then a, b, got, of = l.bought, l.n, min(l.bought, l.n), l.n
+    elseif s == 2 then a = collected(l, have); b, got, of = l.bought, a, l.bought
+    elseif s == 3 then a, b, got, of = l.toSend - l.sent, l.sent, l.sent, l.toSend
+    elseif s == 4 then a, b, got, of = l.received, l.sent, l.received, l.sent
+    else a, b, got, of = l.received - l.posted, Core.paidEach(l), min(l.posted, l.received), l.received end
+    local list = got >= of and t.done or t.open
+    list[#list + 1] = { line = l, a = a, b = b }
+    t.got, t.total = t.got + got, t.total + of
+  end
+  return t
+end
+
+-- Sell: a price, the lowest now less the undercut or one typed: at least 1 copper; a commodity's rounded down to whole
+-- silver, at least 1 silver.
+function Core.flipPrice(unit, commodity)
+  if commodity then return max(100, floor(unit / 100) * 100) end
+  return max(1, unit)
+end
+
+function Core.flipUndercut(lowest, undercut, commodity) return Core.flipPrice(lowest - undercut, commodity) end
+
+-- What qty at unit brings after the cut, and the profit against the paid each (nil without it).
+function Core.recap(qty, unit, paid)
+  local worth = qty * unit * CUT
+  return worth, paid and worth - qty * paid
+end
+
+-- After the price depth search at the Buy step: each line still to buy whose item now has its depth and is still a flip
 -- takes the flip's quantity on top of what it has bought, and the dearest listing that pays as the most each; a line whose
 -- item no longer pays keeps its own, as does one whose search read nothing (blind). Returns lines sized, lines gone.
 function Core.listResize(lines, flips)
@@ -556,39 +652,13 @@ function Core.listResize(lines, flips)
   return sized, gone
 end
 
-function Core.listMarkBought(line) line.bought = max(line.bought, line.n) end
-
-function Core.listClearBought(lines)
-  for i = #lines, 1, -1 do
-    if Core.listDone(lines[i]) then table.remove(lines, i) end
-  end
-end
-
--- Open lines then bought ones, each in list order; what is left to buy and the most it costs at the max prices;
--- got: what is bought up to each line's quantity, for the share bought.
-function Core.listSummary(lines)
-  local t = { open = {}, done = {}, left = 0, maxLeft = 0, spent = 0, items = 0, bought = 0, got = 0 }
-  for _, line in ipairs(lines) do
-    t.items, t.bought, t.spent = t.items + line.n, t.bought + line.bought, t.spent + line.spent
-    t.got = t.got + min(line.bought, line.n)
-    if Core.listDone(line) then
-      t.done[#t.done + 1] = line
-    else
-      t.open[#t.open + 1] = line
-      t.left = t.left + line.n - line.bought
-      t.maxLeft = t.maxLeft + (line.n - line.bought) * line.max
-    end
-  end
-  return t
-end
-
--- What one mail carries to the alt: per line, what is bought and not yet sent, taken from the bags; whole stacks in bag
+-- What one mail carries to the alt: per line, what is to send and not yet sent, taken from the bags; whole stacks in bag
 -- order while they fit, then one stack split for the rest. bags: { [id] = { { bag, slot, count }, ... } }.
--- list: the first perMail attachments { id, bag, slot, count, split }; mails: clicks needed; owed: bought, not sent.
+-- list: the first perMail attachments { id, bag, slot, count, split }; mails: clicks needed; owed: to send, not sent.
 function Core.mailPlan(lines, bags, perMail)
   local all, owed = {}, 0
   for _, line in ipairs(lines) do
-    local rest = max(0, line.bought - line.sent)
+    local rest = max(0, line.toSend - line.sent)
     owed = owed + rest
     local stacks, used = bags[line.id] or {}, {}
     for i, s in ipairs(stacks) do
