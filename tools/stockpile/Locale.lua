@@ -4,6 +4,7 @@ local _, ns = ...
 ns.L = {
   title = "Stockpile",
   subtitle = "Buy low, sell high",
+  autoOpen = "Open with the auction house",
   tabDeals = "Deals",
   tabGoods = "Goods",
 

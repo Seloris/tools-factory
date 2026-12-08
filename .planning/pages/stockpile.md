@@ -9,6 +9,8 @@ The player who trades auction house goods comes here to know, item by item, when
 - **FR-01** — `/stockpile` opens the window, and closes it when it is open; the close button and Escape close it, and the window can be dragged.
 - **FR-02** — The title shows « Stockpile », then « Buy low, sell high ».
 - **FR-05** — The Deals, Goods and Flip tabs switch the window's content; Deals is shown first; Deals and Goods show the same four cards, Flip shows its own.
+- **FR-95** — Opening the auction house opens the window, when it is closed and FR-96's box is ticked, on the tab last used this session, beside the default auction house window on its right, scaled down (to 60% at least) so that it fits there without covering it, and back to its normal size once closed; closing the auction house closes the window again only when it opened this way and was not closed in between, a window opened by hand staying open.
+- **FR-96** — The title bar holds a box « Open with the auction house », ticked by default, saved account-wide.
 - **FR-38** — The game's addon list shows the addon as « Selo: Stockpile », nested under the collapsible « Selo » line (it loads only while Selo is enabled), and it keeps the stockpile saved under its former name, Stockpile.
 
 ## Prices and signals

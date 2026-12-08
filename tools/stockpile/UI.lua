@@ -165,6 +165,13 @@ title:SetText(L.title)
 local sub = text(f, "GameFontHighlightLarge")
 sub:SetPoint("LEFT", title, "RIGHT", 8, 0)
 sub:SetText(L.subtitle)
+local autoOpen = CreateFrame("CheckButton", nil, f, "UICheckButtonTemplate")
+autoOpen:SetSize(22, 22)
+autoOpen:SetPoint("LEFT", sub, "RIGHT", 18, 0)
+local autoOpenLabel = text(f, "GameFontHighlightSmall")
+autoOpenLabel:SetPoint("LEFT", autoOpen, "RIGHT", 2, 0)
+autoOpenLabel:SetText(L.autoOpen)
+autoOpen:SetScript("OnClick", function(self) db.autoOpen = self:GetChecked() end)
 
 local close = CreateFrame("Button", nil, f, "UIPanelCloseButton")
 close:SetPoint("TOPRIGHT", -4, -4)
@@ -1442,11 +1449,14 @@ rescanButton:SetScript("OnClick", ns.rescan)
 local ageTicker   -- the scans' ages move on while the window is open: no event for that
 f:SetScript("OnShow", function()
   wipe(statsCache)
+  autoOpen:SetChecked(db.autoOpen)
   refresh()
   ageTicker = C_Timer.NewTicker(60, ns.render)
 end)
 f:SetScript("OnHide", function()
   closeEditor()
+  state.autoOpened = nil   -- closed by hand: the next opening decides again
+  f:SetScale(1)
   if ageTicker then ageTicker:Cancel() end
 end)
 f:SetScript("OnMouseWheel", function(_, delta)
@@ -1486,13 +1496,33 @@ events:SetScript("OnEvent", function(_, event, arg)
     db.scans = db.scans or {}
     db.flipRules = db.flipRules or { sold = 1, pct = 10, gold = 10000 }
     db.folded = db.folded or { goods = {}, buy = {}, sell = {}, flip = {} }   -- folded categories, per table
+    if db.autoOpen == nil then db.autoOpen = true end
   elseif event == "GET_ITEM_INFO_RECEIVED" then
     ns.render()
   elseif event == "AUCTION_HOUSE_CLOSED" then
     state.house = nil
+    if state.autoOpened then f:Hide() end
     ns.render()
   elseif event == "AUCTION_HOUSE_SHOW" then
     state.house = Scan.houseHere()
+    if db and db.autoOpen and not f:IsShown() then
+      -- Next frame: the default auction house window is shown by then (TradeSkillMaster's moves it off screen instead).
+      C_Timer.After(0, function()
+        if not state.house or f:IsShown() then return end
+        local ah = AuctionHouseFrame
+        local k = ah and ah:IsShown() and ah:GetRight() and ah:GetEffectiveScale() / UIParent:GetEffectiveScale()
+        local right, top = k and ah:GetRight() * k + 12, k and ah:GetTop() * k
+        if right and right < UIParent:GetRight() then
+          -- Scaled down to fit right of it, not over it; OnHide restores the scale for an opening by hand.
+          local s = max(0.6, min(1, (UIParent:GetRight() - right) / W))
+          f:SetScale(s)
+          f:ClearAllPoints()
+          f:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", right / s, top / s)
+        end
+        f:Show()   -- on state.tab, the tab last used this session
+        state.autoOpened = true
+      end)
+    end
     if not db or not Tsm.available() then return ns.render() end
     compute()
     local t = state.sum
