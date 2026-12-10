@@ -637,7 +637,7 @@ end
 
 -- Flip tab: what to buy at Blackwater and resell at home ------------------------------
 
-local FCOLS = { { "item", 230, "LEFT" }, { "bw", 110 }, { "target", 115 }, { "avg", 100 }, { "sold", 80 },
+local FCOLS = { { "item", 230, "LEFT" }, { "bw", 110 }, { "target", 115 }, { "avg", 100 }, { "sold", 95 },
   { "flip", 70, "CENTER" }, { "each", 140 }, { "n", 80 }, { "total", 115 } }   -- each, total: room for the sort arrow
 local FHEAD = { item = L.colItem, bw = L.colBw, target = L.colTarget, avg = L.colAvg, sold = L.colSold, flip = L.colFlip,
   each = L.colEach, n = L.colN, total = L.colTotal }
@@ -1015,7 +1015,7 @@ local function fillFlipRow(row, r)
   c.bw:SetText(money(r.buy))
   c.target:SetText(money(r.target) .. (r.capped and L.capTag or ""))
   c.avg:SetText(money(r.avg))
-  c.sold:SetText(Core.perDay(r.sold))
+  c.sold:SetText(Core.soldRate(r.sold, r.rate))
   c.flip:SetText(flipWord(r.kind))
   c.each:SetText(GREEN .. money(r.each, true) .. "|r" .. format(L.pctTag, pct(r.pct)))
   c.n:SetText(format("%d", r.n))
@@ -1405,25 +1405,58 @@ end
 
 local function line(k, v) GameTooltip:AddDoubleLine(k, v, 0.66, 0.66, 0.66, 1, 1, 1) end
 
--- The market indicator in plain words, or a flip's indicator (kind), then the numbers behind it.
-local function addMarket(m, kind)
-  if kind then GameTooltip:AddLine(flipWord(kind) .. ": " .. L[kind .. "FlipTip"], 1, 1, 1, true) end
-  if not m then return end
-  if not kind then GameTooltip:AddLine(marketWord(m) .. ": " .. L[m.kind .. "Tip"], 1, 1, 1, true) end
-  line(L.tipMkPrice, format(L.tipMkVs, money(m.cur), money(m.usual), pct(m.gap)))
-  line(L.tipMkDays, m.days and format(L.tipMkAt, Core.perDay(m.days), Core.perDay(m.sold)) or DASH)
-  line(L.tipMkRate, m.rate and format("%.3f", m.rate) or DASH)
+-- A titled section, a blank line above it; right: a word on the title's line.
+local function section(title, right)
+  GameTooltip:AddLine(" ")
+  GameTooltip:AddDoubleLine(title, right or "", 1, 0.82, 0)
 end
 
--- Under every row's tooltip: TSM's own figures, then each house's last scan of the item, Blackwater's cheapest price
--- levels (else, and at the faction house, its lowest buyout and quantity listed) and the scan's age.
+-- A sentence wraps at the tooltip's width instead of widening it; muted unless coloured.
+local function note(s, r, g, b) GameTooltip:AddLine(s, r or 0.6, g or 0.6, b or 0.6, true) end
+
+-- An opaque backing under Stockpile's own tooltips, whatever skin draws over it (the alphas add up), hidden with the
+-- tooltip so that other tooltips keep their look.
+local tipBack = GameTooltip:CreateTexture(nil, "BACKGROUND", nil, -8)
+tipBack:SetColorTexture(0.03, 0.03, 0.04, 0.95)
+tipBack:SetPoint("TOPLEFT", 2, -2)
+tipBack:SetPoint("BOTTOMRIGHT", -2, 2)
+tipBack:Hide()
+GameTooltip:HookScript("OnHide", function() tipBack:Hide() end)
+hooksecurefunc(GameTooltip, "SetOwner", function() tipBack:Hide() end)   -- reused by another tooltip without a hide
+local function tipShow()
+  tipBack:Show()
+  GameTooltip:Show()
+end
+
+-- The market's numbers; explain: the indicator word on the title and what it means under it.
+local function addMarket(m, explain)
+  if not m then return end
+  section(L.tipSecMarket, explain and marketWord(m))
+  if explain then note(L[m.kind .. "Tip"]) end
+  line(L.tipMkPrice, format(L.tipMkVs, money(m.cur), money(m.usual), pct(m.gap)))
+  line(L.tipMkDays, m.days and Core.perDay(m.days) or DASH)
+  line(L.tipMkSold, m.sold and Core.perDay(m.sold) or DASH)
+  line(L.tipMkRate, m.rate and Core.saleRate(m.rate) or DASH)
+end
+
+-- Under every row's tooltip: TSM's own figures, less the sale rate and sold per day the Market section (m) already
+-- shows, then each house's last scan of the item, Blackwater's cheapest price levels (else, and at the faction house,
+-- its lowest buyout and quantity listed) and the scan's age.
 local DEPTH_SHOWN = 4
-local function addDetail(id)
+local function addDetail(id, m)
+  local titled = false
   for _, fig in ipairs(Tsm.figures(id)) do
-    local v = fig[2]
-    if fig[1] == "tipSaleRate" then v = format("%.3f", v) elseif fig[3] then v = Core.perDay(v) else v = money(v) end
-    line(L[fig[1]], v)
+    local key, v = fig[1], fig[2]
+    if key == "tipSaleRate" then v = Core.saleRate(v) elseif fig[3] then v = Core.perDay(v) else v = money(v) end
+    local shown = m and ((key == "tipSaleRate" and m.rate and Core.saleRate(m.rate) == v)
+      or (key == "tipSoldPerDay" and m.sold and Core.perDay(m.sold) == v))
+    if not shown then
+      if not titled then section(L.tipSecTsm) end
+      titled = true
+      line(L[key], v)
+    end
   end
+  titled = false
   for _, house in ipairs({ UnitFactionGroup("player"), BLACKWATER }) do
     local scan = scans()[house]
     local it = scan and scan.items[id]
@@ -1433,28 +1466,44 @@ local function addDetail(id)
         if i > DEPTH_SHOWN then break end
         parts[i] = money(l[1]) .. format(" × %d", l[2])
       end
+      if not titled then section(L.tipSecScans) end
+      titled = true
       line(format(L.tipScan, houseName(house), (Core.scanAge(time() - scan.time))), table.concat(parts, DIM .. ", |r"))
     end
   end
 end
 
-function ns.flipTip(owner, r)
+-- noClick: no click hint (a flip window line past the Buy step, whose click does nothing).
+function ns.flipTip(owner, r, noClick)
   if not r then return end
   GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
-  GameTooltip:SetText(itemLabel(r.id))
+  GameTooltip:AddDoubleLine(itemLabel(r.id), flipWord(r.kind))
+  note(L[r.kind .. "FlipTip"])
+  section(L.tipSecFlip)
   line(L.tipBw, money(r.buy) .. format(" × %d", r.listed))
   if r.top > r.buy then line(L.tipTop, money(r.top)) end
   line(format(L.tipHome, UnitFactionGroup("player")), money(r.home) .. format(" × %d", r.homeListed))
   if r.capped then line(L.tipCap, money(r.cap)) end
   line(L.tipCut, money(r.target * Core.CUT))
   line(L.tipEach, GREEN .. money(r.each, true) .. " (" .. pct(r.pct) .. ")|r")
-  line(r.all and format(L.tipBuyAll, r.n) or format(L.tipBuyDays, r.n, Core.perDay(r.sold)), money(r.cost))
-  if r.single then GameTooltip:AddLine(format(L.tipSingle, r.n, money(r.top)), 1, 0.71, 0) end
-  if r.blind then GameTooltip:AddLine(L.tipNoDepth, 1, 0.71, 0) end
-  addMarket(r.indicator, r.kind)
-  addDetail(r.id)
-  GameTooltip:AddLine(L.tipClick, C_BUY[1], C_BUY[2], C_BUY[3])
-  GameTooltip:Show()
+  line(r.all and format(L.tipBuyAll, r.n) or format(L.tipBuyDays, r.n), money(r.cost))
+  if r.single then note(format(L.tipSingle, r.n, money(r.top)), 1, 0.71, 0) end
+  if r.blind then note(L.tipNoDepth) end
+  addMarket(r.indicator)
+  addDetail(r.id, r.indicator)
+  if not noClick then GameTooltip:AddLine(L.tipClick, C_BUY[1], C_BUY[2], C_BUY[3]) end
+  tipShow()
+end
+
+-- A flip window line: the Flip tab's tooltip while it lists the item, else the item's own with TSM and the scans.
+function ns.lineTip(owner, id, noClick)
+  for _, r in ipairs(state.flip.list) do
+    if r.id == id then return ns.flipTip(owner, r, noClick) end
+  end
+  GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
+  GameTooltip:SetItemByID(id)
+  addDetail(id)
+  tipShow()
 end
 
 -- fill(entry): the flip's Add to Goods sets the entry's prices, whether the item was tracked or not.
@@ -1480,13 +1529,14 @@ function ns.showTip(owner, r)
   GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
   GameTooltip:SetItemByID(r.entry.id)
   if state.tsm then
-    GameTooltip:AddDoubleLine(L.tipBags, format("%d", r.bags), 0.66, 0.66, 0.66, 1, 1, 1)
-    GameTooltip:AddDoubleLine(L.tipBank, format("%d", r.bank), 0.66, 0.66, 0.66, 1, 1, 1)
-    GameTooltip:AddDoubleLine(L.tipHeld, format("%d", r.held), 0.66, 0.66, 0.66, 1, 1, 1)
+    section(L.tipSecHeld)
+    line(L.tipBags, format("%d", r.bags))
+    line(L.tipBank, format("%d", r.bank))
+    line(L.tipHeld, format("%d", r.held))
   end
-  addMarket(r.indicator)
-  addDetail(r.entry.id)
-  GameTooltip:Show()
+  addMarket(r.indicator, true)
+  addDetail(r.entry.id, r.indicator)
+  tipShow()
 end
 
 -- Band editor ------------------------------------------------------------------

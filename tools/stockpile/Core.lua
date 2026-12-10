@@ -390,6 +390,14 @@ function Core.perDay(n)
   return format("%d", floor(n + 0.5))
 end
 
+-- A sale rate, to two decimals wherever it shows: "0.45".
+function Core.saleRate(rate) return format("%.2f", rate) end
+
+-- Sold per day, then the sale rate in parentheses when known: "3.6 (0.45)".
+function Core.soldRate(sold, rate)
+  return Core.perDay(sold) .. (rate and " (" .. Core.saleRate(rate) .. ")" or "")
+end
+
 -- A rule typed in the Rules card, nil when it does not read: sold per day and percent as numbers, gold and undercut as money.
 function Core.ruleValue(key, text)
   local v
@@ -398,7 +406,7 @@ function Core.ruleValue(key, text)
 end
 
 -- bw, home: folded scans; rules: sold (per day), pct (profit each, of the Blackwater price), gold (copper, on the line);
--- stats(itemID): average sale price and sold per day, nil when unknown.
+-- stats(itemID): average sale price, sold per day and sale rate, nil when unknown.
 -- Every Blackwater item lands in one place: a flip, dear (not cheaper than the target), slow or low (profit too low).
 function Core.flips(bw, home, rules, stats)
   local t = { list = {}, spend = 0, profit = 0, dear = 0, slow = 0, low = 0 }
@@ -433,7 +441,7 @@ function Core.flips(bw, home, rules, stats)
           else
             local m = Core.market(h[1], avg, sold, rate, n, h[2])   -- days: what is listed at home, plus what is bought
             t.list[#t.list + 1] = { id = id, buy = buy, top = top, listed = listed, home = h[1], homeListed = h[2],
-              target = target, capped = cap < h[1], cap = cap, avg = avg, sold = sold, each = total / n, pct = total / cost,
+              target = target, capped = cap < h[1], cap = cap, avg = avg, sold = sold, rate = rate, each = total / n, pct = total / cost,
               n = n, all = n < days, single = b[3] ~= nil and used == 1 and n < days, blind = b[3] == nil, cost = cost, total = total,
               indicator = m, kind = Core.flipKind(m) }
             t.spend, t.profit = t.spend + cost, t.profit + total

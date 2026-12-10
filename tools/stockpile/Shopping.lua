@@ -188,10 +188,7 @@ local function newRow(i)
     shop.render()
   end)
   row:SetScript("OnEnter", function(self)
-    if not self.line then return end
-    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-    GameTooltip:SetItemByID(self.line.id)
-    GameTooltip:Show()
+    if self.line then ns.lineTip(self, self.line.id, db.step ~= 1) end
   end)
   row:SetScript("OnLeave", GameTooltip_Hide)
   return row

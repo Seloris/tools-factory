@@ -239,6 +239,10 @@ eq(C.scanAge(3 * 86400), "scanned 3 d ago", "age in days")
 
 eq(C.perDay(4.2), "4.2", "sold per day under 10")
 eq(C.perDay(18.4), "18", "sold per day from 10")
+eq(C.saleRate(0.449), "0.45", "sale rate to two decimals")
+eq(C.soldRate(3.6, 0.449),"3.6 (0.45)", "sold per day with its sale rate")
+eq(C.soldRate(18.4, 0.1), "18 (0.10)", "sale rate kept to two decimals")
+eq(C.soldRate(3.6, nil), "3.6", "no sale rate: sold per day alone")
 
 -- Rules typed in the Rules card: nil keeps the previous value.
 eq(C.ruleValue("sold", "1.5"), 1.5, "rule sold decimals")
@@ -852,6 +856,7 @@ fl = C.flips({ [7] = one(100, 10) }, { [7] = one(1000, 1) }, rules, function() r
 eq(fl.list[1].indicator.kind, "good", "flip: 25% above, 2.2 days")
 near(fl.list[1].indicator.days * 10, 22, "flip: 10 to sell plus 1 listed, at 5 a day")
 eq(fl.list[1].kind, "good", "flip indicator: 2.2 days, good")
+eq(fl.list[1].rate, 0.3, "flip carries the sale rate for its Sold / day column")
 fl = C.flips({ [7] = one(100, 10) }, { [7] = { 1000, 6 } }, rules, function() return 800, 5, 0.3 end)
 near(fl.list[1].indicator.days * 10, 32, "flip days: 6 listed at home plus 10 to buy, at 5 a day")
 eq(fl.list[1].kind, "slow", "flip indicator: over 3 days, slow")
