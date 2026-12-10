@@ -3,7 +3,7 @@ local L, Core, Tsm, Scan = ns.L, ns.Core, ns.Tsm, ns.Scan
 local format, floor, max, min = string.format, math.floor, math.max, math.min
 local money, pct = Core.money, Core.pct
 
-local W, H, ROW_H, ROWS, DEAL_H, DEALS = 1106, 600, 24, 15, 58, 5
+local W, H, ROW_H, ROWS, DEAL_H, DEALS = 1162, 600, 24, 15, 58, 5
 local DIM, ORANGE, GREEN, RED, GREY, GOLD = "|cffa8a8a8", "|cffffb400", "|cff3fe03f", "|cffff4a4a", "|cff808080", "|cffffd100"
 local DASH = GREY .. "—|r"
 local C_BUY, C_SELL, C_SET = { 0.25, 0.88, 0.25 }, { 1, 0.82, 0 }, { 1, 0.71, 0 }
@@ -537,10 +537,10 @@ stripSkip:SetPoint("RIGHT", -10, 0)
 
 local COLS = { { "item", 198, "LEFT" }, { "stock", 140 }, { "buy", 75 }, { "price", 80 }, { "sell", 75 },
   { "gauge", 160, "CENTER" }, { "signal", 100, "CENTER" }, { "market", 70, "CENTER" }, { "paid", 80 },
-  { "profit", 96 } }   -- profit: room for the sort arrow
+  { "profit", 96 }, { "act", 56, "CENTER" } }   -- profit: room for the sort arrow; act: the Sell button
 local HEADERS = { item = L.colItem, stock = L.colStock, buy = GREEN .. L.colBuyUnder .. "|r", price = L.colPrice,
   sell = GOLD .. L.colSellOver .. "|r", gauge = L.colGauge, signal = L.colSignal, market = L.colMarket, paid = L.colPaid,
-  profit = L.colProfit }
+  profit = L.colProfit, act = "" }
 local function widthOf(cols)
   local total = 0
   for _, col in ipairs(cols) do total = total + col[2] end
@@ -628,10 +628,19 @@ local function newRow(i)
   row:SetScript("OnReceiveDrag", onDrop)
   row:SetScript("OnClick", function(self, button)
     if GetCursorInfo() then return onDrop() end
-    ns.clickRow(self.r, button)
+    ns.clickRow(self.r, button, self)
   end)
   row:SetScript("OnEnter", function(self) ns.showTip(self, self.r) end)
   row:SetScript("OnLeave", GameTooltip_Hide)
+  -- Sell, whatever the signal: disabled with none in the bags, its tooltip then saying where they are
+  row.sell = CreateFrame("Button", nil, row, "UIPanelButtonTemplate")
+  row.sell:SetSize(48, 20)
+  row.sell:SetPoint("LEFT", row, "RIGHT", COLX.act + 4, 0)
+  row.sell:SetText(L.sell)
+  row.sell:SetMotionScriptsWhileDisabled(true)
+  row.sell:SetScript("OnClick", function() ns.sellRow(row.r) end)
+  row.sell:SetScript("OnEnter", function(self) ns.sellTip(self, row.r) end)
+  row.sell:SetScript("OnLeave", GameTooltip_Hide)
   return row
 end
 
@@ -762,7 +771,7 @@ local function compute()
   local list = {}
   state.owned = state.read and Core.listedNow(state.read, state.pending, GetTime())
   for _, e in ipairs(db.items) do
-    local d = tsm and Tsm.read(e.id) or { held = 0, bags = 0, bank = 0 }
+    local d = tsm and Tsm.read(e.id) or { held = 0, bags = C_Item.GetItemCount(e.id), bank = 0 }
     local it = home and home.items[e.id]
     local live = tsm and Core.freshLowest(it, now) or nil
     local usual, _, rate
@@ -771,7 +780,7 @@ local function compute()
       paid = d.paid or e.paid, buyUnder = e.buyUnder, sellOver = e.sellOver, target = e.target, sold = d.sold, batch = e.batch,
       listed = state.owned and (state.owned[e.id] or 0), current = it and it[1] or d.lowest, usual = usual, rate = rate,
       ahead = it and Core.ahead(it[3], it[1]) or 0 })
-    r.entry, r.market, r.region, r.lowest, r.live = e, d.market, d.region, d.lowest, live
+    r.entry, r.market, r.region, r.lowest, r.live, r.counts = e, d.market, d.region, d.lowest, live, d
     list[#list + 1] = r
   end
   state.list, state.sum, state.tsm = Core.sortGoods(list), Core.summary(list), tsm
@@ -887,6 +896,7 @@ local function fillRow(row, r)
   c.market:SetText(marketWord(r.indicator))
   c.paid:SetText(r.paid and money(r.paid) or DASH)
   c.profit:SetText(r.profit and signed(r.profit, money(r.profit, true)) or DASH)
+  row.sell:SetEnabled(r.bags > 0)
 end
 
 local DEAL_CARDS = { L.cardBuy, L.cardSell, L.cardProfit, L.cardStock }
@@ -1539,6 +1549,34 @@ function ns.showTip(owner, r)
   tipShow()
 end
 
+-- A Goods line's Sell, whatever the signal: what the bags hold, through the flip's Sell recap (Shopping.lua), its price
+-- read live at the open auction house.
+function ns.sellRow(r)
+  if not r or r.bags == 0 or not auctionHouseOpen() then return end
+  if Scan.running() then return chat(L.sellBusy) end
+  ns.shop.sellGoods(r.entry.id, r.bags, r.paid)
+end
+
+-- Sell's tooltip: at an auction house, what it does; elsewhere, to open one; with none in the bags, where they are.
+local function sellLines(r, tip)
+  if r.bags > 0 then
+    tip:SetText(L.sellGoodsTip, 1, 1, 1, 1, true)
+    if not state.house then tip:AddLine(L.sellOpenAH, 1, 0.29, 0.29, true) end
+  else
+    tip:SetText(L.sellNotInBags, 1, 1, 1)
+    local where = Core.whereHeld(r.counts or {})
+    for _, w in ipairs(where) do tip:AddDoubleLine(L["where_" .. w[1]], format("%d", w[2]), 0.66, 0.66, 0.66, 1, 1, 1) end
+    if #where == 0 then tip:AddLine(state.tsm and L.sellNoneHeld or L.sellNoTsm, 0.66, 0.66, 0.66, true) end
+  end
+end
+
+function ns.sellTip(owner, r)
+  if not r then return end
+  GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
+  sellLines(r, GameTooltip)
+  GameTooltip:Show()
+end
+
 -- Band editor ------------------------------------------------------------------
 
 local veil = CreateFrame("Frame", nil, f)
@@ -1899,16 +1937,29 @@ veil:SetScript("OnMouseDown", function() if copyDlg:IsShown() then copyDlg.box:S
 copyDlg.onClose = closeEditor
 tsmButton:SetScript("OnClick", openCopy)
 
-function ns.clickRow(r, button)
-  if not r then return end
-  if button == "RightButton" then
-    for i, e in ipairs(db.items) do
-      if e == r.entry then table.remove(db.items, i) end
-    end
-    chat(format(L.removed, C_Item.GetItemInfo(r.entry.id) or r.entry.id))
-    return refresh()
+local function untrack(r)
+  for i, e in ipairs(db.items) do
+    if e == r.entry then table.remove(db.items, i) end
   end
-  openEditor(r)
+  chat(format(L.removed, C_Item.GetItemInfo(r.entry.id) or r.entry.id))
+  refresh()
+end
+
+-- Right-click: a menu with Sell (disabled with none in the bags) and Stop tracking; without the client's context menu,
+-- stops tracking at once as before.
+function ns.clickRow(r, button, owner)
+  if not r then return end
+  if button ~= "RightButton" then return openEditor(r) end
+  if not (MenuUtil and MenuUtil.CreateContextMenu) then return untrack(r) end
+  MenuUtil.CreateContextMenu(owner, function(_, root)
+    root:CreateTitle(C_Item.GetItemInfo(r.entry.id) or "")
+    local sell = root:CreateButton(L.sell, function() ns.sellRow(r) end)
+    if r.bags == 0 then
+      sell:SetEnabled(false)
+      sell:SetTooltip(function(tip) sellLines(r, tip) end)   -- the menu passes its own tooltip
+    end
+    root:CreateButton(L.untrack, function() untrack(r) end)
+  end)
 end
 
 checkButton:SetScript("OnClick", function()

@@ -178,6 +178,16 @@ function Core.row(e)
   return r
 end
 
+-- Where the goods not in the bags are, for a Goods line's Sell: { { place, n }, ... } in this order, empty places left
+-- out. d: the counts read from TSM (bank, mail: this character's; alts: other characters'; warbank; posted: auctions).
+function Core.whereHeld(d)
+  local out = {}
+  for _, k in ipairs({ "bank", "mail", "alts", "warbank", "posted" }) do
+    if (d[k] or 0) > 0 then out[#out + 1] = { k, d[k] } end
+  end
+  return out
+end
+
 -- The batch typed on a sell card: a whole number from 1; nil when it does not read.
 function Core.batchQty(text)
   local n = tonumber(text or "")

@@ -905,4 +905,13 @@ p2.live = nil
 eq(C.profitEach(p2), -20, "profit each: back to the flip's once Sell finds nothing listed")
 eq(C.flipProfit({ p3 }), nil, "expected profit: unknown when no line has a profit each")
 
+-- Goods Sell, not in the bags: where the goods are, in that order, the empty places left out.
+local where = C.whereHeld({ bank = 3, mail = 0, alts = 5, warbank = 2, posted = 4 })
+eq(#where, 4, "four places hold some, the mail none")
+eq(where[1][1] .. where[1][2], "bank3", "bank first")
+eq(where[2][1] .. where[2][2], "alts5", "then the other characters")
+eq(where[3][1] .. where[3][2], "warbank2", "then the warband bank")
+eq(where[4][1] .. where[4][2], "posted4", "then the auction house")
+eq(#C.whereHeld({ bags = 0 }), 0, "nothing anywhere, or no TSM counts: no place")
+
 print(string.format("%d core assertions passed", count))

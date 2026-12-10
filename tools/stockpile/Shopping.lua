@@ -377,55 +377,71 @@ local function advised(line)
   return Core.advisedSell(line.target, Core.paidEach(line), StockpileDB.flipRules.pct, ns.isCommodity(line.id) == true)
 end
 
+-- What the recap sells: the flip's line, else a Goods line sold by hand (recap.goods: { id, left, paid }).
+local function recapItem()
+  local g, line = recap.goods, recap.line
+  if g then return g.id, g.left, g.paid end
+  return line.id, line.received - line.posted, Core.paidEach(line)
+end
+
 -- The quantity typed (1 to what is left), the price typed: what it brings after the cut and the profit on what was paid.
 local function recapRead()
-  local line = recap.line
-  local left = line.received - line.posted
+  local id, left = recapItem()
   local qty = Core.batchQty(qtyBox:GetText())
   qty = qty and min(qty, left)
   local unit = Core.parseMoney(priceBox:GetText())
   if unit and unit < 1 then unit = nil end
-  return qty, unit and Core.flipPrice(unit, ns.isCommodity(line.id) == true)   -- a commodity in whole silver
+  return qty, unit and Core.flipPrice(unit, ns.isCommodity(id) == true)   -- a commodity in whole silver
 end
 
 local function updateRecap()
   local qty, unit = recapRead()
   local worth, profit
-  if qty and unit then worth, profit = Core.recap(qty, unit, Core.paidEach(recap.line)) end
+  if qty and unit then worth, profit = Core.recap(qty, unit, select(3, recapItem())) end
   kv.worth.v:SetText(worth and money(worth) or DASH)
   kv.profit.v:SetText(profit and ((profit >= 0 and GREEN or RED) .. money(profit, true) .. "|r") or DASH)
   local loss = profit and profit < 0
-  local adv = advised(recap.line)
+  local adv = recap.line and advised(recap.line)   -- a Goods sale has no advised price (FR-125)
   kv.advised.v:SetText(adv and money(adv) or DASH)
   recapWarn:SetText(loss and format(L.recapLoss, money(-profit), adv and money(adv) or DASH) or "")
   toGoods:SetEnabled(adv ~= nil)
+  toGoods:SetShown(recap.line ~= nil)
   postButton:SetText(loss and L.postAnyway or L.postBtn)
   postButton:SetEnabled(qty ~= nil and unit ~= nil)
 end
 qtyBox:SetScript("OnTextChanged", updateRecap)
 priceBox:SetScript("OnTextChanged", updateRecap)
 
--- lowest: read just now at this auction house, nil when nothing is listed (the price is then typed).
-local function openRecap(line, lowest)
+-- lowest: read just now at this auction house, nil when nothing is listed (the price is then typed). goods: a Goods
+-- line sold by hand ({ id, left, paid }) instead of the flip's line, the recap then over the main window.
+local function openRecap(line, lowest, goods)
   local undercut = StockpileDB.flipRules.undercut
-  recap.line = line
-  recapTitle:SetText(format(L.recapTitle, itemLabel(line.id)))
+  recap.line, recap.goods = line, goods
+  local id, left = recapItem()
+  local anchor = goods and SeloStockpileFrame or w
+  recap:SetParent(anchor)
+  recap:SetFrameStrata("DIALOG")
+  recap:ClearAllPoints()
+  if goods then recap:SetPoint("TOP", anchor, "TOP", 0, -56) else recap:SetPoint("TOPLEFT", w, "TOPRIGHT", 8, -40) end
+  recapTitle:SetText(format(L.recapTitle, itemLabel(id)))
   kv.lowest.v:SetText(lowest and money(lowest) or GREY .. L.recapNone .. "|r")
   kv.price.k:SetText(format(L.recapPrice, Core.moneyText(undercut)))
-  qtyBox:SetText(format("%d", line.received - line.posted))
-  priceBox:SetText(lowest and Core.moneyText(Core.flipUndercut(lowest, undercut, ns.isCommodity(line.id) == true)) or "")
+  qtyBox:SetText(format("%d", left))
+  priceBox:SetText(lowest and Core.moneyText(Core.flipUndercut(lowest, undercut, ns.isCommodity(id) == true)) or "")
   recap:Show()
   updateRecap()
 end
 
 postButton:SetScript("OnClick", function()
-  local line = recap.line
+  local line, goods = recap.line, recap.goods
   local qty, unit = recapRead()
-  if not (line and qty and unit) then return end
-  local n = ns.postAt(line.id, qty, unit)
+  if not ((line or goods) and qty and unit) then return end
+  local n = ns.postAt(recapItem(), qty, unit)
   if not n then return end
-  -- counted once the auction house confirms the auction (AUCTION_HOUSE_AUCTION_CREATED), so a refused post is not
-  state.posts[#state.posts + 1] = { id = line.id, n = n, at = GetTime() }
+  -- counted once the auction house confirms the auction (AUCTION_HOUSE_AUCTION_CREATED), so a refused post is not; a
+  -- Goods post waits in the same queue, so its confirmation is not taken for a flip post's, and counts for no flip
+  state.posts[#state.posts + 1] = { id = recapItem(), n = n, at = GetTime(), goods = goods ~= nil }
+  if goods then return recap:Hide() end
   recap:Hide()
   changed()
 end)
@@ -441,7 +457,8 @@ toGoods:SetScript("OnClick", function()
   changed()
 end)
 
--- A confirmed auction counts the oldest flip post waiting, those older than POST_WAIT seconds dropped (refused).
+-- A confirmed auction counts the oldest flip post waiting, those older than POST_WAIT seconds dropped (refused); a
+-- Goods sale's post takes its turn and counts for nothing.
 -- shortcut: a Deals post confirmed while a flip post waits would count for the flip; match the auction's item if it
 -- ever matters.
 local POST_WAIT = 10
@@ -449,7 +466,7 @@ local function auctionCreated()
   local now = GetTime()
   while state.posts[1] and now - state.posts[1].at > POST_WAIT do table.remove(state.posts, 1) end
   local p = table.remove(state.posts, 1)
-  if not p then return end
+  if not p or p.goods then return end
   Core.flipPosted(db, p.id, p.n)
   changed()
 end
@@ -467,6 +484,22 @@ function shop.sell(line)
       -- Profit each then follows the price proposed, the lowest now less the undercut; none listed: back to the flip's
       line.live = lowest and Core.flipUndercut(lowest, StockpileDB.flipRules.undercut, ns.isCommodity(line.id) == true) or nil
       openRecap(line, lowest)
+    end
+    shop.render()
+  end)
+end
+
+-- A Goods line's Sell (UI.lua, at an open auction house): the same price read, then the same recap, for what the bags
+-- hold (left), with the paid each TSM knows.
+function shop.sellGoods(id, left, paid)
+  if state.reading then return chat(L.sellReading) end
+  recap:Hide()
+  state.reading = id
+  shop.render()
+  ns.lowestNow(id, function(lowest, stopped)
+    state.reading = nil
+    if not stopped and ns.house() and SeloStockpileFrame:IsShown() then
+      openRecap(nil, lowest, { id = id, left = left, paid = paid })
     end
     shop.render()
   end)
@@ -721,7 +754,7 @@ function shop.render()
   end
   depthButton:SetShown(s == 1)
   mailPanel:SetShown(s == 3)
-  if s ~= 5 then recap:Hide() end
+  if s ~= 5 and not recap.goods then recap:Hide() end   -- a Goods sale stays open whatever the flip's step
   local shown, v = {}, nil
   if s then
     v = Core.flipView(db, have)
@@ -792,7 +825,8 @@ ns.ui.newGrip(w, W, H, function()
   local point, _, rel, x, y = w:GetPoint()
   db.point = { point, rel, x, y }   -- the grip pins the top-left corner
 end)
-w:SetScript("OnHide", function() recap:Hide() end)
+w:SetScript("OnHide", function() if not recap.goods then recap:Hide() end end)
+SeloStockpileFrame:HookScript("OnHide", function() if recap.goods then recap:Hide() end end)   -- a Goods sale
 w:SetScript("OnMouseWheel", function(_, delta)
   state.offset = state.offset - delta
   shop.render()

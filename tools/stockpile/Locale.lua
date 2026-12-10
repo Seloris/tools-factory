@@ -68,7 +68,8 @@ ns.L = {
   hintDeals = "Buy searches the item on the auction house. Post lists one batch from your bags, its size typed beside it, once you confirm its price.\n"
     .. "Point at a card for the detail.",
   hintGoods = "Click a line to set its buy price, sell price and target. Shift-click an item link or drag an item in to "
-    .. "track it.\nRight-click a line to stop tracking it. Point at a line for the detail.",
+    .. "track it.\nSell posts what your bags hold; right-click a line to sell it or stop tracking it. Point at a line for "
+    .. "the detail.",
   hintFirst = "Shift-click an item link or drag an item in to track it.",
   hintNoTsm = "Click a line to set its buy price, sell price and target.",
   checkPrices = "Check prices",
@@ -131,6 +132,16 @@ ns.L = {
   postAnyway = "Post anyway",
   added = "Stockpile: now tracking %s.",
   removed = "Stockpile: stopped tracking %s.",
+  untrack = "Stop tracking",
+  sellGoodsTip = "Sell what your bags hold at the open auction house: its lowest price is read now, then you check the "
+    .. "quantity and the price before posting.",
+  sellOpenAH = "Open the auction house first.",
+  sellReading = "Stockpile: a price is being read; click Sell again once it is read.",
+  sellNotInBags = "Not in your bags",
+  sellNoneHeld = "None held on any character.",
+  sellNoTsm = "TSM is needed to tell where they are.",
+  where_bank = "In the bank", where_mail = "In the mail", where_alts = "On other characters",
+  where_warbank = "In the warband bank", where_posted = "Listed on the auction house",
 
   tabFlip = "Flip",
   cardHouse = "%s auction house",
