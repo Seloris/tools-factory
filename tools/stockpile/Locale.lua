@@ -223,6 +223,7 @@ ns.L = {
   flipTitle = "Flip",
   stepNames = { "1 Buy", "2 Collect", "3 Send", "4 Receive", "5 Sell" },
   noFlipGoing = "No flip going on",
+  noFlipOpen = "Stockpile: no flip going on. Tick lines on the Flip tab, then Start flip.",
   noFlipGoingText = "Tick lines on Stockpile's Flip tab, then click Start flip.",
   step1Big = "Buy at the Blackwater auction house",
   step1Do = "Click a line to search it and buy by hand: purchases count themselves.",

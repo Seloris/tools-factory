@@ -180,8 +180,10 @@ local function newRow(i)
   row.go:SetPoint("LEFT", row, "RIGHT", GO_X, 0)
   row.go:SetScript("OnClick", function() shop.sell(row.line) end)
   row:SetScript("OnClick", function(self)
-    if not (self.line and db.step == 1) then return end
-    state.sel = self.line.id
+    -- Buy and Sell search the item (only a hint when the auction house is closed); flipClick skips during a scan, Sell's
+    -- price read included
+    if not (self.line and (db.step == 1 or db.step == 5)) then return end
+    if AuctionHouseFrame and AuctionHouseFrame:IsShown() and not Scan.running() then state.sel = self.line.id end
     ns.flipClick({ id = self.line.id })
     shop.render()
   end)
@@ -605,7 +607,7 @@ local function fillLine(row, e, done)
   local line, s = e.line, db.step
   row.line = line
   row.tick:SetShown(done)
-  row.sel:SetShown((s == 1 and state.sel == line.id) or state.reading == line.id)
+  row.sel:SetShown(((s == 1 or s == 5) and state.sel == line.id) or state.reading == line.id)
   row.icon:SetTexture(C_Item.GetItemIconByID(line.id))
   row.name:SetText(done and (GREY .. itemName(line.id) .. "|r") or itemLabel(line.id))
   if s == 1 then
@@ -737,6 +739,7 @@ changed = function()
 end
 
 function shop.toggle() w:SetShown(not w:IsShown()) end
+function shop.open() w:Show() end
 
 -- Start flip: the ticked flips, each with the quantity Flip suggests and its dearest listing that pays as the most each.
 function shop.start(picked)

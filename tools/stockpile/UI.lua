@@ -1954,8 +1954,7 @@ events:SetScript("OnEvent", function(_, event, arg)
   elseif event == "AUCTION_HOUSE_CLOSED" then
     state.house, state.read, state.pending = nil, nil, {}
     if postDlg:IsShown() then closeEditor() end   -- nothing to post to any more
-    if state.autoOpened then f:Hide() end
-    refresh()
+    refresh()   -- the window stays open, auto-opened or not
   elseif event == "OWNED_AUCTIONS_UPDATED" then
     if not state.house then return end
     local infos = {}
@@ -2000,8 +1999,21 @@ events:SetScript("OnEvent", function(_, event, arg)
   end
 end)
 
+-- /flip: the flip window on its step; with no flip going on, the Flip tab, where one starts.
+local function openFlip()
+  if ns.shop.active() then return ns.shop.open() end
+  state.tab, state.offset, db.tab = "flip", 0, "flip"
+  f:Show()
+  ns.render()
+  chat(L.noFlipOpen)
+end
+
 SLASH_SELOSTOCKPILE1 = "/stockpile"
 SlashCmdList.SELOSTOCKPILE = function(msg)
-  if strtrim(msg or ""):lower() == "list" then return ns.shop.toggle() end
+  local cmd = strtrim(msg or ""):lower()
+  if cmd == "list" then return ns.shop.toggle() end
+  if cmd == "flip" then return openFlip() end
   f:SetShown(not f:IsShown())
 end
+SLASH_SELOSTOCKPILEFLIP1 = "/flip"
+SlashCmdList.SELOSTOCKPILEFLIP = openFlip
