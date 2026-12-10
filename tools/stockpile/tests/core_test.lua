@@ -40,6 +40,14 @@ eq(C.parseMoney(" 2g10s5c "), 21005, "parse packed")
 eq(C.parseMoney("58s"), 5800, "parse silver")
 eq(C.parseMoney("1.49"), 14900, "parse bare gold with decimals")
 eq(C.parseMoney("16"), 160000, "parse bare gold")
+eq(C.parsePrice("1s99c"), 199, "sell price: silver and copper")
+eq(C.parsePrice("1g2s3c"), 10203, "sell price: gold, silver and copper packed")
+eq(C.parsePrice("1g 2s 3c"), 10203, "sell price: gold, silver and copper spaced")
+eq(C.parsePrice("199"), 199, "sell price: a bare number is copper")
+eq(C.parsePrice("74.99"), nil, "sell price: a decimal does not read")
+eq(C.parsePrice(" 75s "), 7500, "sell price: silver alone")
+eq(C.parsePrice(""), nil, "sell price: empty")
+eq(C.parsePrice("1g x"), nil, "sell price: trailing garbage")
 eq(C.parseMoney(C.moneyText(14875)), 14875, "money text round trip")
 eq(C.parseMoney(""), nil, "parse empty")
 eq(C.parseMoney("abc"), nil, "parse garbage")
@@ -252,9 +260,6 @@ eq(C.ruleValue("pct", "10"), 10, "rule pct")
 eq(C.ruleValue("pct", ""), nil, "rule pct empty")
 eq(C.ruleValue("gold", "15g"), 150000, "rule gold")
 eq(C.ruleValue("gold", "abc"), nil, "rule gold garbage")
-eq(C.ruleValue("undercut", "1c"), 1, "rule undercut as money")
-eq(C.ruleValue("undercut", "1s 5c"), 105, "rule undercut in silver")
-eq(C.ruleValue("undercut", "1 copper"), nil, "rule undercut garbage")
 
 -- Flips: the validated mockup's five rows, plus one per skip reason.
 local G = 10000
@@ -566,16 +571,7 @@ old.lines[1].bought, old.lines[2].bought = 200, 3
 C.keepBought(old)
 eq(old.lines[1].n .. "/" .. old.lines[2].n, "200/40", "saved flip: 200 bought of 1 reads 200 / 200; a bigger quantity stays")
 
--- Sell: the lowest now less the undercut, at least 1 copper; a commodity's rounded down to whole silver, at least 1
--- silver; what it brings after the cut and the profit.
-eq(C.flipUndercut(14980, 1), 14979, "1 copper under")
-eq(C.flipUndercut(97000, 0), 97000, "no undercut")
-eq(C.flipUndercut(3, 10), 1, "never under 1 copper")
-eq(C.flipUndercut(14980, 1, true), 14900, "commodity: 1 copper under, then down to whole silver")
-eq(C.flipUndercut(15000, 1, true), 14900, "commodity: a whole-silver lowest goes a silver down")
-eq(C.flipUndercut(150, 100, true), 100, "commodity: never under 1 silver")
-eq(C.flipPrice(14955, true), 14900, "a typed commodity price rounds down to whole silver")
-eq(C.flipPrice(14955), 14955, "a typed item price stays copper-precise")
+-- Sell: what the price brings after the cut and the profit.
 local worth, profit = C.recap(30, 14979, 8000)
 near(worth, 426902, "worth after the 5% cut")
 near(profit, 186902, "profit on what was paid")
@@ -600,9 +596,6 @@ eq(C.advisedSell(nil, nil, 10), nil, "neither: no advice")
 eq(C.advisedSell(nil, 9500, 0), 10001, "0%: strictly over break-even after the cut")
 local adv = C.advisedSell(nil, 5490, 10)
 eq((adv * C.CUT - 5490) * 100 >= 10 * 5490, true, "the advised price meets the minimum profit rule after the cut")
-eq(C.advisedSell(5800, 5490, 10, true), 6400, "a commodity: rounded up to whole silver, never under the rule")
-eq(C.advisedSell(7000, nil, 10, true), 7000, "a commodity's whole-silver target stays")
-eq(C.advisedSell(nil, nil, 10, true), nil, "a commodity without advice: nil")
 
 -- Add to Goods: the line leaves the flip, the rest of the step goes on.
 local tg = { step = 5, lines = { { id = 1, received = 40, posted = 10 }, { id = 2, received = 5, posted = 5 } } }
@@ -769,15 +762,18 @@ eq(fresh[31], nil, "a row outside the batch is not taken")
 eq(fresh[5][1], 1, "an earlier batch's item stays")
 eq(C.rescanMerge(fresh, { 40 }, {}), 0, "empty answer: none listed")
 
--- Post confirmation: whole silver, the live lowest undercut when the planned price is above it, a second click when
--- the item's scan is old and the live search failed.
-eq(C.unitPrice(7049), 7000, "unit price: down to whole silver")
-eq(C.unitPrice(42), 100, "unit price: at least 1s")
-eq(C.undercut(6598), 6500, "undercut 65s 98c: 65s")
-eq(C.undercut(6600), 6500, "undercut an exact 66s: 65s, not 66s")
-eq(C.undercut(100), 100, "undercut 1s: 1s is the floor")
-local p, under, stale = C.postCheck(7000, true, 6598, 3600)
-eq(p, 6500, "planned above the live lowest: undercut proposed")
+-- Post confirmation: whole copper, every undercut 1 copper under the live lowest when the planned price is above it, a
+-- second click when the item's scan is old and the live search failed.
+eq(C.unitPrice(7049), 7049, "unit price: copper kept")
+eq(C.unitPrice(42.6), 42, "unit price: whole copper")
+eq(C.unitPrice(0), 1, "unit price: at least 1c")
+eq(C.undercut(7500), 7499, "undercut 75s 00c: 74s 99c, never a silver down")
+eq(C.undercut(6598), 6597, "undercut 65s 98c: 65s 97c")
+eq(C.undercut(1), 1, "undercut 1c: 1c is the floor")
+eq(plain(C.underText(9000, 7500)), "Your price 90s 00c was above the live lowest 75s 00c: 74s 99c proposed instead.",
+  "the red line names the live lowest and the price proposed")
+local p, under, stale = C.postCheck(9000, true, 7500, 3600)
+eq(p, 7499, "planned above the live lowest: 1 copper under proposed")
 eq(under, true, "planned above the live lowest: flagged")
 eq(stale, false, "searched: never stale, whatever the scan age")
 p, under = C.postCheck(6000, true, 6598, nil)

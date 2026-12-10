@@ -307,7 +307,7 @@ rulesPanel:SetAllPoints()
 local ruleBoxes = {}
 local function ruleText(key)
   local v = db.flipRules[key]
-  return (key == "gold" or key == "undercut") and Core.moneyText(v) or format("%g", v)
+  return key == "gold" and Core.moneyText(v) or format("%g", v)
 end
 local function ruleWord(anchor, s, x, y)
   local fs = text(rulesPanel, "GameFontHighlightSmall")
@@ -343,9 +343,6 @@ do
   profit:SetTextColor(0.66, 0.66, 0.66)
   local each = ruleWord(ruleBox("pct", ruleWord(profit, L.atLeast, 6), 26), L.ruleEach, 3)
   ruleWord(ruleBox("gold", each, 38), L.ruleLine, 3)
-  local undercut = ruleWord(nil, L.ruleUndercut, 0, -52)
-  undercut:SetTextColor(0.66, 0.66, 0.66)
-  ruleWord(ruleBox("undercut", ruleWord(undercut, L.ruleSell, 6), 38), L.ruleUnder, 3)
 end
 rulesPanel:Hide()
 
@@ -1867,15 +1864,15 @@ local function updatePost()
   local source = (p.fromLive or p.r.live) and L.srcLive or p.r.lowest and L.srcTsmMin or L.srcTsmMarket
   postDlg.info:SetText(format(L.confirmQty, p.n, p.n) .. "\n" .. L.confirmDuration .. "\n"
     .. format(L.confirmSource, source, p.scanText))
-  local unit = Core.parseMoney(postBox:GetText())
-  unit = unit and unit > 0 and Core.unitPrice(unit)   -- what is posted: shown, as typing may differ
+  local unit = Core.parsePrice(postBox:GetText())
+  unit = unit and unit > 0 and unit   -- posted as typed
   postDlg.total:SetText(unit and format(L.confirmTotal, money(unit * p.n), money(unit))
     or RED .. L.confirmBadPrice .. "|r")
   local done = p.searched or p.failed
   postDlg.live:SetText(not done and DIM .. L.liveSearching .. "|r"
     or p.failed and format(L.liveFailed, p.failed)
     or p.live and format(L.liveLowest, money(p.live), p.liveQty) or L.liveNone)
-  postDlg.warn:SetText(p.under and RED .. format(L.warnUnder, money(p.planned), money(Core.undercut(p.live))) .. "|r"
+  postDlg.warn:SetText(p.under and RED .. Core.underText(p.planned, p.live) .. "|r"
     or p.stale and RED .. L.warnStale .. "|r" or "")
   postDlg.go:SetText(p.armed and L.postAnyway or L.postButton)
   postDlg.go:SetEnabled(done and unit and true or false)
@@ -1992,14 +1989,14 @@ local function closeEditor()
 end
 
 local function confirmPost()
-  local p, unit = posting, Core.parseMoney(postBox:GetText())
+  local p, unit = posting, Core.parsePrice(postBox:GetText())
   if not p or not (p.searched or p.failed) or not unit or unit <= 0 then return end
   if p.stale and not p.armed then
     p.armed = true
     return updatePost()
   end
   closeEditor()
-  doPost(p.r, p.n, Core.unitPrice(unit))
+  doPost(p.r, p.n, unit)
 end
 
 postBox:SetScript("OnTextChanged", function(_, userInput)
@@ -2185,7 +2182,7 @@ events:SetScript("OnEvent", function(_, event, arg)
     db.items = db.items or {}
     db.scans = db.scans or {}
     db.flipRules = db.flipRules or { sold = 1, pct = 10, gold = 10000 }
-    db.flipRules.undercut = db.flipRules.undercut or 1   -- copper, added after the other rules
+    db.flipRules.undercut = nil   -- the former Undercut rule: every undercut is 1 copper now
     db.folded = nil   -- the former categories' fold state
     -- profit column order ("desc", "asc", nil: default) of goods, buy and sell; Flip's field, "each" or "total"
     db.sort = db.sort or {}

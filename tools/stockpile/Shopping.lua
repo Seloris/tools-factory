@@ -325,7 +325,7 @@ local function recapRow(key, label, y)
 end
 recapRow("qty", L.recapQty, -36)
 recapRow("lowest", L.recapLowest, -56)
-recapRow("price", "", -76)
+recapRow("price", L.recapPrice, -76)
 recapRow("duration", L.recapDuration, -96)
 recapRow("worth", L.recapWorth, -120)
 recapRow("profit", L.recapProfit, -140)
@@ -375,7 +375,7 @@ toGoods:SetText(L.toGoods)
 
 -- The advised resale price of the line in the recap (Core.advisedSell), nil without target nor paid each.
 local function advised(line)
-  return Core.advisedSell(line.target, Core.paidEach(line), StockpileDB.flipRules.pct, ns.isCommodity(line.id) == true)
+  return Core.advisedSell(line.target, Core.paidEach(line), StockpileDB.flipRules.pct)
 end
 
 -- What the recap sells: the flip's line, else a Goods line sold by hand (recap.goods: { id, left, paid }).
@@ -385,14 +385,15 @@ local function recapItem()
   return line.id, line.received - line.posted, Core.paidEach(line)
 end
 
--- The quantity typed (1 to what is left), the price typed: what it brings after the cut and the profit on what was paid.
+-- The quantity typed (1 to what is left), the price typed, posted as is: what it brings after the cut and the profit on
+-- what was paid.
 local function recapRead()
-  local id, left = recapItem()
+  local _, left = recapItem()
   local qty = Core.batchQty(qtyBox:GetText())
   qty = qty and min(qty, left)
-  local unit = Core.parseMoney(priceBox:GetText())
+  local unit = Core.parsePrice(priceBox:GetText())
   if unit and unit < 1 then unit = nil end
-  return qty, unit and Core.flipPrice(unit, ns.isCommodity(id) == true)   -- a commodity in whole silver
+  return qty, unit
 end
 
 local function updateRecap()
@@ -416,7 +417,6 @@ priceBox:SetScript("OnTextChanged", updateRecap)
 -- lowest: read just now at this auction house, nil when nothing is listed (the price is then typed). goods: a Goods
 -- line sold by hand ({ id, left, paid }) instead of the flip's line, the recap then over the main window.
 local function openRecap(line, lowest, goods)
-  local undercut = StockpileDB.flipRules.undercut
   recap.line, recap.goods = line, goods
   local id, left = recapItem()
   local anchor = goods and SeloStockpileFrame or w
@@ -426,9 +426,8 @@ local function openRecap(line, lowest, goods)
   if goods then recap:SetPoint("TOP", anchor, "TOP", 0, -56) else recap:SetPoint("TOPLEFT", w, "TOPRIGHT", 8, -40) end
   recapTitle:SetText(format(L.recapTitle, itemLabel(id)))
   kv.lowest.v:SetText(lowest and money(lowest) or GREY .. L.recapNone .. "|r")
-  kv.price.k:SetText(format(L.recapPrice, Core.moneyText(undercut)))
   qtyBox:SetText(format("%d", left))
-  priceBox:SetText(lowest and Core.moneyText(Core.flipUndercut(lowest, undercut, ns.isCommodity(id) == true)) or "")
+  priceBox:SetText(lowest and Core.moneyText(Core.undercut(lowest)) or "")
   recap:Show()
   updateRecap()
 end
@@ -483,7 +482,7 @@ function shop.sell(line)
     state.reading = nil
     if not stopped and db.step == 5 and atFactionHouse() and Core.listFind(db.lines, line.id) then
       -- Profit each then follows the price proposed, the lowest now less the undercut; none listed: back to the flip's
-      line.live = lowest and Core.flipUndercut(lowest, StockpileDB.flipRules.undercut, ns.isCommodity(line.id) == true) or nil
+      line.live = lowest and Core.undercut(lowest) or nil
       openRecap(line, lowest)
     end
     shop.render()

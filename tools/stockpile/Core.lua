@@ -49,12 +49,13 @@ function Core.moneyText(copper)
   return table.concat(parts, " ")
 end
 
--- "1g 49s", "58s", "2g10s5c", or a bare number of gold ("1.49"); nil when anything else is typed.
-function Core.parseMoney(text)
+-- The price editor and the Rules card: "1g 49s", "58s", "2g10s5c", or a bare number of gold ("1.49"); nil when anything
+-- else is typed. bare: what a bare number counts, in copper (the sell panel's Core.parsePrice: 1, and no decimals).
+function Core.parseMoney(text, bare)
   if not text then return nil end
   local s = text:gsub("^%s+", ""):gsub("%s+$", "")
-  local gold = tonumber(s:match("^%d+%.?%d*$") or "")
-  if gold then return floor(gold * 10000 + 0.5) end
+  local n = tonumber(s:match(bare and "^%d+$" or "^%d+%.?%d*$") or "")
+  if n then return floor(n * (bare or 10000) + 0.5) end
   local total, unit = 0, { g = 10000, s = 100, c = 1 }
   local rest = s:gsub("(%d+)%s*([gsc])", function(n, u)
     total = total + tonumber(n) * unit[u]
@@ -63,6 +64,9 @@ function Core.parseMoney(text)
   if s == "" or rest:match("%S") then return nil end
   return total
 end
+
+-- A sell panel's price (post confirmation, Sell recap): "1s99c", "1g 2s 3c", or a bare number of copper ("199").
+function Core.parsePrice(text) return Core.parseMoney(text, 1) end
 
 -- Bands -----------------------------------------------------------------------
 
@@ -245,11 +249,11 @@ end
 -- second click before posting.
 local POST_FRESH = 15 * 60
 
--- What a post asks each: rounded down to whole silver, at least 1s.
-function Core.unitPrice(price) return max(100, floor(price / 100) * 100) end
+-- What a post asks each: whole copper, at least 1c (WoW Forever prices commodities in copper, unlike retail).
+function Core.unitPrice(price) return max(1, floor(price)) end
 
--- Under the live lowest, in whole silver: 65s 98c and 66s give 65s.
-function Core.undercut(lowest) return Core.unitPrice(lowest - 1) end
+-- Every price Stockpile proposes under the live lowest: 1 copper under, at least 1c (75s gives 74s 99c).
+function Core.undercut(lowest) return max(1, lowest - 1) end
 
 -- The live lowest of a scan item ({ lowest, quantity, depth, read at }) read under POST_FRESH ago, else nil.
 function Core.freshLowest(it, now)
@@ -263,6 +267,11 @@ function Core.postCheck(planned, searched, live, age)
   local under = (searched and live and planned > live) and true or false
   local stale = (not searched and (not age or age > POST_FRESH)) and true or false
   return under and Core.undercut(live) or planned, under, stale
+end
+
+-- The red line of a planned price above the live lowest: both named, then the price proposed.
+function Core.underText(planned, live)
+  return format(ns.L.warnUnder, Core.money(planned), Core.money(live), Core.money(Core.undercut(live)))
 end
 
 local RANK = { sell = 1, buy = 2, wait = 3, set = 4, none = 5 }
@@ -408,10 +417,10 @@ function Core.soldRate(sold, rate)
   return Core.perDay(sold) .. (rate and " (" .. Core.saleRate(rate) .. ")" or "")
 end
 
--- A rule typed in the Rules card, nil when it does not read: sold per day and percent as numbers, gold and undercut as money.
+-- A rule typed in the Rules card, nil when it does not read: sold per day and percent as numbers, gold as money.
 function Core.ruleValue(key, text)
   local v
-  if key == "gold" or key == "undercut" then v = Core.parseMoney(text) else v = tonumber(text) end
+  if key == "gold" then v = Core.parseMoney(text) else v = tonumber(text) end
   if v and v >= 0 then return v end
 end
 
@@ -702,15 +711,6 @@ function Core.flipProfit(lines)
   return t
 end
 
--- Sell: a price, the lowest now less the undercut or one typed: at least 1 copper; a commodity's rounded down to whole
--- silver, at least 1 silver.
-function Core.flipPrice(unit, commodity)
-  if commodity then return max(100, floor(unit / 100) * 100) end
-  return max(1, unit)
-end
-
-function Core.flipUndercut(lowest, undercut, commodity) return Core.flipPrice(lowest - undercut, commodity) end
-
 -- What qty at unit brings after the cut, and the profit against the paid each (nil without it).
 function Core.recap(qty, unit, paid)
   local worth = qty * unit * CUT
@@ -718,13 +718,10 @@ function Core.recap(qty, unit, paid)
 end
 
 -- The resale price the Sell step advises: the higher of the flip's target and the lowest price whose profit after the cut
--- makes pct percent of the paid each (strictly over it, so the Goods prices save), a commodity's rounded up to whole silver
--- (it is posted in whole silver); nil with neither.
-function Core.advisedSell(target, paid, pct, commodity)
+-- makes pct percent of the paid each (strictly over it, so the Goods prices save), in copper; nil with neither.
+function Core.advisedSell(target, paid, pct)
   local even = paid and floor(paid * (100 + pct) / 95) + 1
-  local v = target and even and max(target, even) or target or even
-  if v and commodity then v = math.ceil(v / 100) * 100 end
-  return v
+  return target and even and max(target, even) or target or even
 end
 
 -- Add to Goods, at the Sell step: the item's line leaves the flip, which then goes on as after a post. The line, else nil.
