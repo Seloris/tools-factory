@@ -422,7 +422,7 @@ C.listBuy(lines, 13468, 4, 496000)
 eq(C.paidEach(lotus), 124000, "paid each: spent over bought")
 
 -- The flip, step by step: 1 Buy, 2 Collect, 3 Send, 4 Receive, 5 Sell, 6 done.
-local picks = { { id = 1, n = 6, top = 124000 }, { id = 2, n = 6, top = 97500 }, { id = 3, n = 50, top = 8200 } }
+local picks = { { id = 1, n = 6, top = 124000, target = 198000 }, { id = 2, n = 6, top = 97500 }, { id = 3, n = 50, top = 8200 } }
 local fl = { lines = {} }
 local heldAtStart = { [3] = 4 }   -- the buyer already holds 4 of item 3
 local function startHave(id) return heldAtStart[id] or 0 end
@@ -432,6 +432,7 @@ eq(C.flipStart(fl, picks, startHave), true, "start")
 eq(fl.step .. ":" .. #fl.lines, "1:3", "start: step Buy, one line per tick")
 eq(fl.lines[3].n .. "/" .. fl.lines[3].max, "50/8200", "start: the flip's quantity and dearest price that pays")
 eq(fl.lines[3].held, 4, "start: what the bags held is kept")
+eq(fl.lines[1].target, 198000, "start: the flip's target sell price is kept on the line")
 eq(C.flipStart(fl, picks, startHave), false, "one flip at a time")
 eq(C.flipBack(fl), false, "no step before Buy")
 eq(fl.step, 1, "still buying")
@@ -577,6 +578,60 @@ near(profit, 186902, "profit on what was paid")
 worth, profit = C.recap(6, 96999, 96000)
 near(profit, -23106, "under what was paid: a loss")
 eq(select(2, C.recap(1, 100, nil)), nil, "no paid each: no profit")
+
+-- The ticket's Powerful Mojo: bought 5490 at Blackwater, 5495 at home: under the minimum profit after the cut, no flip.
+local mojo = C.flips({ [5] = { 5490, 40, { { 5490, 40 } } } }, { [5] = { 5495, 100 } }, { sold = 1, pct = 10, gold = G },
+  function() return 5500, 50 end)
+eq(#mojo.list .. ":" .. mojo.low, "0:1", "a buy price that only breaks even before the cut is never advised")
+mojo = C.flips({ [5] = { 5490, 40, { { 5490, 40 } } } }, { [5] = { 5495, 100 } }, { sold = 1, pct = 0, gold = 0 },
+  function() return 5500, 50 end)
+eq(#mojo.list, 0, "with no minimum profit, a sale that loses the cut is still no flip")
+
+-- Advised resale: the higher of the flip's target and the lowest price that makes the minimum profit after the cut.
+eq(C.advisedSell(5800, 5490, 10), 6357, "break-even after the cut plus 10%, over the target")
+eq(C.advisedSell(7000, 5490, 10), 7000, "the target when it pays more")
+eq(C.advisedSell(nil, 5490, 10), 6357, "no target kept (older flip): break-even plus the rule")
+eq(C.advisedSell(7000, nil, 10), 7000, "no paid each: the target")
+eq(C.advisedSell(nil, nil, 10), nil, "neither: no advice")
+eq(C.advisedSell(nil, 9500, 0), 10001, "0%: strictly over break-even after the cut")
+local adv = C.advisedSell(nil, 5490, 10)
+eq((adv * C.CUT - 5490) * 100 >= 10 * 5490, true, "the advised price meets the minimum profit rule after the cut")
+eq(C.advisedSell(5800, 5490, 10, true), 6400, "a commodity: rounded up to whole silver, never under the rule")
+eq(C.advisedSell(7000, nil, 10, true), 7000, "a commodity's whole-silver target stays")
+eq(C.advisedSell(nil, nil, 10, true), nil, "a commodity without advice: nil")
+
+-- Add to Goods: the line leaves the flip, the rest of the step goes on.
+local tg = { step = 5, lines = { { id = 1, received = 40, posted = 10 }, { id = 2, received = 5, posted = 5 } } }
+local gone = C.flipToGoods(tg, 1)
+eq(gone.id .. ":" .. #tg.lines, "1:1", "the line leaves the flip")
+eq(tg.step, 6, "every line left posted: the flip is done")
+tg = { step = 5, back = 5, lines = { { id = 1, received = 4, posted = 0 } } }
+C.flipToGoods(tg, 1)
+eq(#tg.lines .. ":" .. tg.step, "0:5", "gone back to Sell: waits for Next")
+eq(C.flipToGoods({ step = 5, lines = {} }, 1), nil, "an item off the flip: nothing")
+eq(C.flipToGoods({ step = 4, lines = { { id = 1, received = 4, posted = 0 } } }, 1), nil, "only at the Sell step")
+
+-- The Goods entry it fills: sell over the advised price, buy under the paid each when its own does not fit, held as target.
+local ge = {}
+C.goodsFromFlip(ge, 6357, 5490, 30)
+eq(ge.sellOver .. "/" .. ge.buyUnder .. "/" .. ge.target .. "/" .. ge.paid, "6357/5490/30/5490", "a new entry")
+eq(C.bandError(ge.buyUnder, ge.sellOver, ge.target), nil, "its prices can be saved")
+ge = { buyUnder = 5000, sellOver = 9000, target = 100 }
+C.goodsFromFlip(ge, 6357, 5490, 30)
+eq(ge.sellOver .. "/" .. ge.buyUnder .. "/" .. ge.target, "6357/5000/100", "a tracked item keeps its buy price and target")
+ge = { buyUnder = 6400, sellOver = 9000 }
+C.goodsFromFlip(ge, 6357, 5490, 30)
+eq(ge.buyUnder .. "/" .. ge.target, "5490/30", "a buy price over the new sell price takes the paid each")
+ge = {}
+C.goodsFromFlip(ge, 7000, nil, 30)
+eq(ge.sellOver .. ":" .. tostring(ge.buyUnder), "7000:nil", "no paid each: the sell price alone (Set prices)")
+ge = { buyUnder = 8000, sellOver = 9000, target = 5, paid = 4000 }
+C.goodsFromFlip(ge, 7000, nil, 30)
+eq(tostring(ge.buyUnder) .. "/" .. ge.paid, "nil/4000", "no paid each: a Buy under over the new Sell over is cleared, the older paid each kept")
+eq(C.bandError(6700, 7000, 5), "badCut", "a Buy under that no longer pays back after the cut ...")
+ge = { buyUnder = 6700, target = 5 }
+C.goodsFromFlip(ge, 7000, 5490, 30)
+eq(ge.buyUnder, 5490, "... is replaced by the paid each")
 
 -- Mail plan: owed = to send - sent, from the bags, whole stacks first in bag order, the rest split, 12 a mail.
 local mail = { C.listAdd({}, 1, 6, 1), C.listAdd({}, 2, 6, 1), C.listAdd({}, 3, 6, 1) }

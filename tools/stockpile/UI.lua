@@ -768,7 +768,7 @@ local function compute()
     local usual, _, rate
     if tsm then usual, _, rate = saleStats(e.id) end
     local r = Core.row({ held = d.held, posted = d.posted, bags = d.bags, bank = d.bank, price = live or d.price,
-      paid = d.paid, buyUnder = e.buyUnder, sellOver = e.sellOver, target = e.target, sold = d.sold, batch = e.batch,
+      paid = d.paid or e.paid, buyUnder = e.buyUnder, sellOver = e.sellOver, target = e.target, sold = d.sold, batch = e.batch,
       listed = state.owned and (state.owned[e.id] or 0), current = it and it[1] or d.lowest, usual = usual, rate = rate,
       ahead = it and Core.ahead(it[3], it[1]) or 0 })
     r.entry, r.market, r.region, r.lowest, r.live = e, d.market, d.region, d.lowest, live
@@ -1457,13 +1457,21 @@ function ns.flipTip(owner, r)
   GameTooltip:Show()
 end
 
-function ns.track(itemID)
+-- fill(entry): the flip's Add to Goods sets the entry's prices, whether the item was tracked or not.
+function ns.track(itemID, fill)
   if not db or not itemID then return end
-  for _, e in ipairs(db.items) do
-    if e.id == itemID then return end
+  local e
+  for _, x in ipairs(db.items) do
+    if x.id == itemID then e = x end
   end
-  db.items[#db.items + 1] = { id = itemID }
-  chat(format(L.added, C_Item.GetItemInfo(itemID) or itemID))
+  if not e then
+    e = { id = itemID }
+    db.items[#db.items + 1] = e
+    if not fill then chat(format(L.added, C_Item.GetItemInfo(itemID) or itemID)) end   -- Add to Goods has its own line
+  elseif not fill then
+    return
+  end
+  if fill then fill(e) end
   refresh()
 end
 

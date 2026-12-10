@@ -529,7 +529,7 @@ function Core.flipStart(fl, rows, have)
   fl.lines, fl.base, fl.back = {}, nil, nil
   for _, r in ipairs(rows) do
     local l = Core.listAdd(fl.lines, r.id, r.n, r.top)
-    l.held, l.each = have(r.id), r.each
+    l.held, l.target, l.each = have(r.id), r.target, r.each
   end
   fl.step = 1
   return true
@@ -697,6 +697,34 @@ function Core.flipUndercut(lowest, undercut, commodity) return Core.flipPrice(lo
 function Core.recap(qty, unit, paid)
   local worth = qty * unit * CUT
   return worth, paid and worth - qty * paid
+end
+
+-- The resale price the Sell step advises: the higher of the flip's target and the lowest price whose profit after the cut
+-- makes pct percent of the paid each (strictly over it, so the Goods prices save), a commodity's rounded up to whole silver
+-- (it is posted in whole silver); nil with neither.
+function Core.advisedSell(target, paid, pct, commodity)
+  local even = paid and floor(paid * (100 + pct) / 95) + 1
+  local v = target and even and max(target, even) or target or even
+  if v and commodity then v = math.ceil(v / 100) * 100 end
+  return v
+end
+
+-- Add to Goods, at the Sell step: the item's line leaves the flip, which then goes on as after a post. The line, else nil.
+function Core.flipToGoods(fl, id)
+  if fl.step ~= 5 then return nil end
+  local l, i = Core.listFind(fl.lines, id)
+  if not l then return nil end
+  table.remove(fl.lines, i)
+  Core.flipAdvance(fl)
+  return l
+end
+
+-- The Goods entry Add to Goods fills: sell over the advised price; buy under the paid each when its own buy price is
+-- missing or no longer pays back after the cut (FR-39 needs both; without a paid each it is cleared); its target kept,
+-- else the quantity it brings; an older paid each kept when this one is unknown.
+function Core.goodsFromFlip(e, sell, paid, qty)
+  e.sellOver, e.target, e.paid = sell, e.target or qty, paid or e.paid
+  if Core.bandError(e.buyUnder, sell, e.target) then e.buyUnder = paid end
 end
 
 -- After the price depth search at the Buy step: each line still to buy whose item now has its depth and is still a flip
