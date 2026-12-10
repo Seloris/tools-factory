@@ -12,9 +12,9 @@ local BLACKWATER = "Blackwater"
 
 local db
 -- house: the open auction house's ("Horde", "Alliance" or "Blackwater"), nil when closed; scanned: items read so far.
--- picks: the flips ticked for the next flip, by item id, for the session.
+-- picks: the flips ticked for the next flip, by item id, for the session; histOpen: the History lines opened, by flip id.
 local state = { tab = "deals", offset = 0, list = {}, sum = Core.summary({}), tsm = false, flip = Core.flips({}, {}, {}),
-  picks = {} }
+  picks = {}, histOpen = {} }
 
 local function signed(value, text) return (value >= 0 and GREEN or RED) .. text .. "|r" end
 local function chat(msg) DEFAULT_CHAT_FRAME:AddMessage(msg) end
@@ -245,7 +245,7 @@ local function newTab(key, label, anchor)
   tabs[key] = b
   return b
 end
-newTab("deals", L.tabDeals, newTab("goods", L.tabGoods, newTab("flip", L.tabFlip)))
+newTab("deals", L.tabDeals, newTab("goods", L.tabGoods, newTab("flip", L.tabFlip, newTab("history", L.tabHistory))))
 local function newBadge(tab)
   local badge = CreateFrame("Frame", nil, tab)
   badge:SetSize(20, 14)
@@ -1091,6 +1091,140 @@ local function fillColumn(col, shown)
   end
 end
 
+-- History tab: one line per flip, newest first; a click opens its steps' times and its items ----------------------
+-- One block: the main chunk is near Lua 5.1's 200 locals.
+local history, histSummary, fillHistory
+do
+  -- A flip line's columns; an item line, under its own header, puts its figures in the same columns.
+  local HCOLS = { { "what", 260, "LEFT" }, { "time", 110 }, { "count", 120 }, { "spent", 110 }, { "revenue", 110 },
+    { "profit", 110 }, { "hour", 110 }, { "status", 110 } }
+  local HHEAD = { what = L.colDate, time = L.colDuration, count = L.colItems, spent = L.colSpent, revenue = L.colRevenue,
+    profit = L.colRealized, hour = L.colPerHour, status = L.colStatus }
+  local IHEAD = { what = L.colItem, time = L.colBuyTime, count = L.colBoughtOf, spent = L.colPaid, revenue = L.colRevenue,
+    profit = L.colRealized, hour = L.colSellTime, status = L.colSoldOf }
+  local STATUS = { going = { GOLD, L.going, C_SELL }, done = { GREEN, L.doneFlip, C_BUY }, cancelled = { GREY, L.cancelled } }
+
+  histSummary = text(f, "GameFontHighlightLarge")
+  histSummary:SetPoint("TOPLEFT", 16, -66)
+  history = newTableFrame()
+  local histHeader = CreateFrame("Frame", nil, history)
+  histHeader:SetHeight(20)
+  histHeader:SetPoint("TOPLEFT")
+  histHeader:SetPoint("TOPRIGHT")
+  local histHeaderCells = {}
+  for key, label in pairs(HHEAD) do
+    histHeaderCells[key] = text(histHeader, "GameFontDisableSmall")
+    histHeaderCells[key]:SetText(label:upper())
+  end
+  layout(histHeader, histHeaderCells, HCOLS)
+
+  local histRows = {}
+  local function newHistRow(i)
+    local row = CreateFrame("Button", nil, history)
+    spanBelow(row, histHeader, -(i - 1) * ROW_H, ROW_H)
+    fill(row, "HIGHLIGHT", 1, 1, 1, 0.05):SetAllPoints()
+    row.bar = fill(row, "ARTWORK", 1, 1, 1)
+    row.bar:SetSize(4, 18)
+    row.bar:SetPoint("LEFT")
+    row.icon = row:CreateTexture(nil, "ARTWORK")
+    row.icon:SetSize(16, 16)
+    row.icon:SetPoint("LEFT", 30, 0)
+    row.wide = text(row, "GameFontHighlightSmall")   -- the steps' times, across the line
+    row.wide:SetPoint("LEFT", 30, 0)
+    row.cells = {}
+    for key in pairs(HHEAD) do row.cells[key] = text(row, "GameFontHighlight") end
+    layout(row, row.cells, HCOLS)
+    row:SetScript("OnClick", function(self)
+      local rec = self.e and not self.e.it and not self.e.head and not self.e.steps and self.e.rec
+      if not rec then return end
+      state.histOpen[rec.id] = not state.histOpen[rec.id] or nil
+      ns.render()
+    end)
+    return row
+  end
+
+  local function dur(seconds) return seconds and Core.duration(seconds) or DASH end
+  local function gain(copper) return copper and signed(copper, money(copper, true)) or DASH end
+
+  -- A History line: a flip (e.rec), its steps' times (e.steps), the item header (e.head) or an item (e.it).
+  local function fillHistRow(row, e)
+    local c, rec, now = row.cells, e.rec, time()
+    row.e = e
+    local wide = e.steps == true
+    row.wide:SetShown(wide)
+    for _, cell in pairs(c) do cell:SetShown(not wide) end
+    row.icon:SetShown(e.it ~= nil)
+    row.bar:SetShown(e.it == nil and not e.head and not wide)
+    c.what:SetPoint("LEFT", row, "LEFT", (e.it or e.head) and 52 or 30, 0)   -- an opened flip's lines indented
+    for _, cell in pairs(c) do cell:SetFontObject(e.head and GameFontDisableSmall or GameFontHighlight) end
+    if wide then
+      local t = Core.historySteps(rec, now)
+      row.wide:SetText(DIM .. format(L.histSteps, dur(t[1]), dur(t[2]), dur(t[3]), dur(t[4]), dur(t[5])) .. "|r")
+    elseif e.head then
+      for key, label in pairs(IHEAD) do c[key]:SetText(label:upper()) end
+    elseif e.it then
+      local it, v = e.it, Core.historyItem(rec, e.it)
+      row.icon:SetTexture(C_Item.GetItemIconByID(it.id))
+      c.what:SetText(itemLabel(it.id) .. DIM .. ((v.mark == "notBought" and L.notBought)
+        or (v.mark == "unsold" and format(L.unsold, it.bought - it.sold)) or "") .. "|r")
+      c.time:SetText(dur(v.buyTime))
+      c.count:SetText(format("%d / %d", it.bought, it.n or 0))
+      c.spent:SetText(v.paid and money(v.paid) or DASH)
+      c.revenue:SetText(money(it.revenue))
+      c.profit:SetText(gain(v.profit))
+      c.hour:SetText(dur(v.sellTime))
+      c.status:SetText(format("%d / %d", it.sold, it.posted))
+    else
+      local v, st = Core.historyView(rec, now), STATUS[rec.status]
+      local color = st[3] or { 0.5, 0.5, 0.5 }
+      row.bar:SetColorTexture(color[1], color[2], color[3])
+      c.what:SetText((state.histOpen[rec.id] and "- " or "+ ") .. date("%d %b %H:%M", rec.start))
+      c.time:SetText(dur(v.duration))
+      c.count:SetText(format("%d", v.items))
+      c.spent:SetText(money(v.spent))
+      c.revenue:SetText(money(v.revenue))
+      c.profit:SetText(gain(v.profit))
+      c.hour:SetText(gain(v.perHour))
+      c.status:SetText(st[1] .. st[2] .. "|r")
+    end
+  end
+
+  -- History tab: the summary line over the flips kept, newest first, an opened flip followed by its steps and items.
+  -- On the other tabs it only gives back the cards and Check prices; true when it filled the window.
+  function fillHistory(on)
+    for _, c in ipairs(cards) do c:SetShown(not on) end
+    histSummary:SetShown(on)
+    history:Hide()
+    checkButton:SetShown(not on)
+    if not on then return false end
+    for _, part in ipairs({ warn, nextBar, columns.buy, columns.sell, strip, goods, flips, tsmButton, listButton,
+      rescanButton }) do part:Hide() end
+    content:ClearAllPoints()
+    content:SetPoint("TOPLEFT", 16, -118)
+    content:SetPoint("TOPRIGHT", -16, -118)
+    local kept = StockpileDB.flipHistory and StockpileDB.flipHistory.flips or {}
+    local s = Core.historySummary(kept, time())
+    histSummary:SetText(format(L.histSummary, s.week, gain(s.profit), gain(s.perHour)))
+    emptyTitle:SetText(L.histEmptyTitle)
+    emptyText:SetText(L.histEmptyText)
+    empty:SetShown(#kept == 0)
+    local list = {}
+    for _, rec in ipairs(kept) do
+      list[#list + 1] = { rec = rec }
+      if state.histOpen[rec.id] then
+        list[#list + 1] = { rec = rec, steps = true }
+        list[#list + 1] = { rec = rec, head = true }
+        for _, it in ipairs(rec.items) do list[#list + 1] = { rec = rec, it = it } end
+      end
+    end
+    history:SetShown(#list > 0)
+    fillTable(list, histRows, newHistRow, fillHistRow)
+    hint:SetWidth(f:GetWidth() - 32 - 20)
+    hint:SetText(L.hintHistory)
+    return true
+  end
+end
+
 -- Goods and Deals cycle their order; Flip orders by the field clicked, biggest first.
 function ns.cycleSort(key, field)
   if field then db.sort[key] = field else db.sort[key] = Core.nextSort(db.sort[key]) end
@@ -1114,6 +1248,7 @@ local function relayout()
   for _, col in pairs(columns) do col:SetSize(COL_W, 24 + dealsShown * (DEAL_H + 6)) end
   goods:SetHeight(20 + rowsShown * ROW_H)
   flips:SetHeight(20 + rowsShown * ROW_H)
+  history:SetHeight(20 + rowsShown * ROW_H)
 end
 
 function ns.render()
@@ -1132,6 +1267,7 @@ function ns.render()
   badge.text:SetText(format("%d", count))
   flipBadge:SetShown(#flip.list > 0)
   flipBadge.text:SetText(format("%d", #flip.list))
+  if fillHistory(state.tab == "history") then return end
   if onFlip then fillFlipCards(tsm) else fillCards(t, tsm, n) end
 
   warn:SetShown(not tsm)

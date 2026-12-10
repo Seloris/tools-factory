@@ -12,7 +12,8 @@ local DIM, ORANGE, GREEN, GREY, RED = "|cffa8a8a8", "|cffffb400", "|cff3fe03f", 
 local DASH = GREY .. "—|r"
 local CANCEL_POPUP = "SELO_STOCKPILE_CANCEL_FLIP"
 
-local db   -- StockpileDB.shopping: Core's flip { lines, step, base }, plus alt and point
+local db   -- StockpileDB.shopping: Core's flip { lines, step, base, recId }, plus alt and point
+local hist   -- StockpileDB.flipHistory: { flips }, Core.historySync's records
 -- mailbox: the mailbox is open; sending: the mail being filled, then sent; sel: the line clicked; reading: the item whose
 -- lowest price Sell is reading; posts: the flip's posts waiting for the auction house's confirmation, oldest first
 local state = { offset = 0, posts = {} }
@@ -787,7 +788,11 @@ function shop.render()
   end
 end
 
+-- The flip history follows every change of the flip: its steps' times, purchases, posts, its end.
+local function record() Core.historySync(hist, db, time()) end
+
 changed = function()
+  record()
   shop.render()
   ns.render()
 end
@@ -805,7 +810,10 @@ end
 
 -- On the alt at Receive, what reached its bags counts as received.
 local function receive()
-  if db.step == 4 and isAlt() then Core.flipReceive(db, have) end
+  if db.step == 4 and isAlt() then
+    Core.flipReceive(db, have)
+    record()
+  end
 end
 
 altBox:SetScript("OnTextChanged", function(self, userInput)
@@ -867,6 +875,101 @@ hooksecurefunc(C_AuctionHouse, "PlaceBid", function(auctionID, bid)
   if info then auctions[auctionID] = { id = info.itemKey.itemID, n = info.quantity or 1, paid = bid } end
 end)
 
+-- Sales ----------------------------------------------------------------------
+-- An auction house mail taken, from the game's mailbox or TradeSkillMaster's, counts for the flip history: a sale (its
+-- invoice: item name, total price, count) or an auction back (expired or cancelled: its attachments). As
+-- NaowhForever_Market's Ledger does, a take is read when it is asked, then counted only once the inbox shows it done
+-- (fewer such mails, or attachments, than when asked), so a refused take (bags full) counts nothing and a second click
+-- on the same mail counts once. pending: { [key] = { kind, id, sender, subject, money, link, copies, list } }, list the
+-- takes asked, { n, gross, at }, oldest first.
+-- shortcut: an auction house mail is kept 30 days, so its arrival (the sale's time) is read from its days left; a sale
+-- of a flip's item posted from Deals counts for the flip, capped at what the flip posted.
+local MAIL_DAYS = 30
+local BACK = { AUCTION_EXPIRED_MAIL_SUBJECT, AUCTION_REMOVED_MAIL_SUBJECT }
+local ATTACHMENTS = ATTACHMENTS_MAX_RECEIVE or 16
+local pending = {}
+
+local function flipItemNamed(name)
+  for _, rec in ipairs(hist.flips) do
+    for _, it in ipairs(rec.items) do
+      if C_Item.GetItemInfo(it.id) == name then return it.id end
+    end
+  end
+end
+
+-- The mails (a sale: same sender, subject and money still there) or attachments (an auction back: same item link) left.
+local function copies(t)
+  local n = 0
+  for i = 1, GetInboxNumItems() do
+    local _, _, sender, subject, money = GetInboxHeaderInfo(i)
+    if sender == t.sender and subject == t.subject then
+      if t.link then
+        for a = 1, ATTACHMENTS do
+          if GetInboxItemLink(i, a) == t.link then n = n + 1 end
+        end
+      elseif money == t.money then
+        n = n + 1
+      end
+    end
+  end
+  return n
+end
+
+local function ask(kind, id, sender, subject, money, link, take)
+  local key = table.concat({ kind, tostring(sender), subject, tostring(money), tostring(link) }, "|")
+  local p = pending[key]
+  if not p then
+    p = { kind = kind, id = id, sender = sender, subject = subject, money = money, link = link, list = {} }
+    p.copies = copies(p)
+    pending[key] = p
+  end
+  p.list[#p.list + 1] = take
+end
+
+-- Each take the inbox shows done is counted, the mails or attachments gone standing for the oldest takes asked.
+local function settle()
+  local n = 0
+  for key, p in pairs(pending) do
+    local now = copies(p)
+    for _ = 1, min(p.copies - now, #p.list) do
+      local t = table.remove(p.list, 1)
+      n = n + Core.historyMail(hist, p.kind, p.id, t[1], t[2], t[3])
+    end
+    p.copies = now
+    if #p.list == 0 then pending[key] = nil end
+  end
+  if n > 0 then ns.render() end
+end
+
+-- attachment: one (TakeInboxItem), all (AutoLootMailItem), or none (TakeInboxMoney).
+local function mailTaken(index, attachment, money)
+  if not hist or not index then return end
+  local _, _, sender, subject, cash, _, daysLeft = GetInboxHeaderInfo(index)
+  if not subject then return end
+  local at = time() - floor((MAIL_DAYS - (daysLeft or MAIL_DAYS)) * 86400)
+  local invoice, name, _, bid, _, _, _, _, _, _, count = GetInboxInvoiceInfo(index)
+  if money and invoice == "seller" and (cash or 0) > 0 then
+    local id = name and flipItemNamed(name)
+    if id then ask("sold", id, sender, subject, cash, nil, { count or 1, bid or 0, at }) end
+    return
+  end
+  if attachment == nil then return end
+  for _, pattern in ipairs(BACK) do
+    if subject:find((pattern:gsub("%%s", "")), 1, true) then
+      local from, to = attachment == true and 1 or attachment, attachment == true and ATTACHMENTS or attachment
+      for a = from, to do
+        local _, id, _, qty = GetInboxItem(index, a)
+        if id then ask("returned", id, sender, subject, nil, GetInboxItemLink(index, a), { qty or 1, 0, at }) end
+      end
+      return
+    end
+  end
+end
+
+hooksecurefunc("TakeInboxMoney", function(index) mailTaken(index, nil, true) end)
+hooksecurefunc("TakeInboxItem", function(index, attachment) mailTaken(index, attachment or 1) end)
+hooksecurefunc("AutoLootMailItem", function(index) mailTaken(index, true, true) end)
+
 -- Events ---------------------------------------------------------------------
 
 local events = CreateFrame("Frame")
@@ -874,7 +977,7 @@ for _, e in ipairs({ "ADDON_LOADED", "PLAYER_ENTERING_WORLD", "BAG_UPDATE_DELAYE
   "MAIL_CLOSED", "MAIL_SEND_INFO_UPDATE", "MAIL_SEND_SUCCESS", "MAIL_SUCCESS", "MAIL_FAILED", "UI_ERROR_MESSAGE", "ITEM_LOCK_CHANGED",
   "COMMODITY_PRICE_UPDATED",
   "COMMODITY_PURCHASE_SUCCEEDED", "COMMODITY_PURCHASE_FAILED", "AUCTION_HOUSE_PURCHASE_COMPLETED", "AUCTION_HOUSE_SHOW",
-  "AUCTION_HOUSE_CLOSED", "ITEM_SEARCH_RESULTS_UPDATED", "AUCTION_HOUSE_AUCTION_CREATED" }) do
+  "AUCTION_HOUSE_CLOSED", "ITEM_SEARCH_RESULTS_UPDATED", "AUCTION_HOUSE_AUCTION_CREATED", "MAIL_INBOX_UPDATE" }) do
   events:RegisterEvent(e)
 end
 events:SetScript("OnEvent", function(_, event, a1, a2)
@@ -883,6 +986,8 @@ events:SetScript("OnEvent", function(_, event, a1, a2)
     StockpileDB = StockpileDB or {}
     StockpileDB.shopping = StockpileDB.shopping or { lines = {} }
     db = StockpileDB.shopping
+    StockpileDB.flipHistory = StockpileDB.flipHistory or { flips = {} }
+    hist = StockpileDB.flipHistory
     if not db.step then wipe(db.lines) end   -- the former shopping list's lines; its alt stays
     if not db.keptBought then   -- once: a flip saved while To buy read 1 without price depth
       Core.keepBought(db)
@@ -907,11 +1012,21 @@ events:SetScript("OnEvent", function(_, event, a1, a2)
     splitDone()
   elseif event == "MAIL_SHOW" then
     state.mailbox = true
+    -- the names of the flips' items, which a sold mail gives instead of the id, loaded before any mail is taken
+    for _, rec in ipairs(hist.flips) do
+      for _, it in ipairs(rec.items) do
+        if it.sold + it.returned < it.posted then C_Item.RequestLoadItemDataByID(it.id) end
+      end
+    end
     shop.render()
   elseif event == "MAIL_CLOSED" then
     state.mailbox = false
     if state.sending and not state.sending.mailing then stopSending(L.whyClosed) end   -- a mail sent waits for its answer
+    settle()
+    wipe(pending)   -- a take not done by now was refused
     shop.render()
+  elseif event == "MAIL_INBOX_UPDATE" then
+    settle()
   elseif event == "MAIL_SEND_INFO_UPDATE" then
     sendWhenFilled()
     shop.render()

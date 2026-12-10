@@ -332,4 +332,22 @@ ns.L = {
   rescanNone = "No scan of this auction house yet: click Scan first.",
   rescanDone = "Stockpile: %s auction house rescanned, %s items.",
   rescanStopped = "Stockpile: rescan stopped, %s. The last scan is kept.",
+
+  tabHistory = "History",
+  durNone = "< 1 min",
+  durMin = "%d min",
+  durHour = "%d h %d min",
+  durDay = "%d d %d h",
+  histSummary = "This week: %d flips   ·   Total profit: %s   ·   Average: %s / h",
+  histEmptyTitle = "No flip recorded yet",
+  histEmptyText = "Each flip is recorded from Start flip to its last sale. Tick lines on the Flip tab, then Start flip.",
+  colDate = "Date", colDuration = "Duration", colItems = "Items", colSpent = "Spent", colRevenue = "Revenue",
+  colRealized = "Profit", colPerHour = "Profit / h", colStatus = "Status",
+  colBuyTime = "Time to buy", colBoughtOf = "Bought / planned", colSellTime = "Time to sell", colSoldOf = "Sold / posted",
+  going = "In progress", doneFlip = "Done", cancelled = "Cancelled",
+  histSteps = "Steps:  Buy %s  ·  Collect %s  ·  Send %s  ·  Receive %s  ·  Sell %s",
+  notBought = " (not bought)",
+  unsold = " (%d unsold)",
+  hintHistory = "Click a flip to see its items and the time spent at each step. A flip runs from Start flip to its last "
+    .. "sale; sales count when you take the auction house's mail. The last 100 flips are kept.",
 }

@@ -914,4 +914,155 @@ eq(where[3][1] .. where[3][2], "warbank2", "then the warband bank")
 eq(where[4][1] .. where[4][2], "posted4", "then the auction house")
 eq(#C.whereHeld({ bags = 0 }), 0, "nothing anywhere, or no TSM counts: no place")
 
+-- Flip history: each flip recorded from Start flip to its last sale, its steps' times and each item's figures.
+eq(C.duration(59), "< 1 min", "duration under a minute")
+eq(C.duration(25 * 60), "25 min", "duration minutes")
+eq(C.duration(2 * 3600 + 600), "2 h 10 min", "duration hours")
+eq(C.duration(3 * 86400 + 5 * 3600), "3 d 5 h", "duration days")
+
+local hist = { flips = {} }
+local run = { lines = {} }
+C.historySync(hist, run, 1000)
+eq(#hist.flips, 0, "history: no flip going, nothing recorded")
+C.flipStart(run, { { id = 1, n = 10, top = 500 }, { id = 2, n = 4, top = 900 } }, function() return 0 end)
+C.historySync(hist, run, 1000)
+local rec = hist.flips[1]
+eq(#hist.flips .. ":" .. rec.start .. ":" .. rec.status, "1:1000:going", "history: started with the flip")
+eq(run.recId, rec.id, "history: the flip points at its record")
+C.historySync(hist, run, 1010)
+eq(#hist.flips, 1, "history: a second sync adds nothing")
+C.flipBuy(run, 1, 4, 2000)
+C.historySync(hist, run, 1100)
+C.flipBuy(run, 1, 6, 3000)
+C.historySync(hist, run, 1400)
+local it1 = rec.items[1]
+eq(it1.bought .. ":" .. it1.firstBuy .. ":" .. it1.lastBuy, "10:1100:1400", "history: bought, first and last purchase")
+eq(C.historyItem(rec, it1).buyTime, 300, "history: time to buy, first to last purchase")
+eq(C.historyItem(rec, it1).paid, 500, "history: paid each")
+C.flipNext(run, function(id) return id == 1 and 10 or 0 end)   -- Done buying: item 2 leaves the flip
+C.historySync(hist, run, 1600)
+eq(rec.steps[1], 600, "history: time at Buy")
+eq(#rec.items, 2, "history: an item that left the flip stays in its record")
+eq(C.historyItem(rec, rec.items[2]).mark, "notBought", "history: an item never bought is marked so")
+C.flipNext(run, function(id) return id == 1 and 10 or 0 end)   -- Collect -> Send
+C.historySync(hist, run, 1700)
+C.flipBack(run)                                                 -- Send -> Collect
+C.historySync(hist, run, 1750)
+C.flipNext(run, function(id) return id == 1 and 10 or 0 end)
+C.historySync(hist, run, 1800)
+eq(rec.steps[2] .. ":" .. rec.steps[3], "150:50", "history: Back credits the step left, Collect counted twice")
+C.flipNext(run, function() return 0 end)                        -- Send -> Receive (mailed another way)
+C.historySync(hist, run, 1900)
+local steps = C.historySteps(rec, 2000)
+eq(steps[3] .. ":" .. steps[4], "150:100", "history: the current step's time runs on")
+C.flipNext(run, function() return 0 end)                        -- Receive -> Sell
+C.historySync(hist, run, 2000)
+C.flipPosted(run, 1, 6)
+C.historySync(hist, run, 2100)
+C.flipPosted(run, 1, 4)                                         -- all posted: done by itself
+C.historySync(hist, run, 2200)
+eq(run.step .. ":" .. rec.steps[5] .. ":" .. rec.items[1].firstPost, "6:200:2100", "history: Sell time to all posted, first post")
+eq(rec.status, "going", "history: posted, not sold: in progress")
+C.flipCancel(run)                                               -- New flip
+C.historySync(hist, run, 2300)
+eq(run.recId, nil, "history: New flip unlinks the record")
+eq(rec.status, "going", "history: New flip with sales to come stays in progress")
+
+-- Sales: the oldest record with the item posted and not sold, capped at what it posted.
+eq(C.historyMail(hist, "sold", 9, 1, 100, 2400), 0, "sale of an item off every flip: nothing counted")
+eq(C.historyMail(hist, "sold", 1, 6, 6 * 1000, 2400), 6, "sale counted")
+local iv = C.historyItem(rec, rec.items[1])
+eq(iv.sold, 6, "sold")
+near(iv.revenue, 5700, "revenue after the 5% cut")
+eq(iv.profit, 2700, "realized profit: revenue less paid each times sold")
+eq(C.historyMail(hist, "returned", 1, 3, 0, 2500), 3, "an expired auction counts as returned")
+eq(C.historyMail(hist, "sold", 1, 5, 5000, 2600), 1, "a sale capped at what is still listed")
+eq(rec.status .. ":" .. rec.finish, "done:2600", "done once sold plus returned reach posted, at the last sale")
+iv = C.historyItem(rec, rec.items[1])
+eq(iv.sellTime .. ":" .. iv.mark, "500:unsold", "time to sell, first post to last sale; returned left unsold")
+local view = C.historyView(rec, 99999)
+eq(view.duration .. ":" .. view.items .. ":" .. view.spent, "1600:2:5000", "flip figures")
+near(view.revenue, 6650, "flip revenue")
+eq(view.profit, 3150, "flip profit: 7 sold at 950 less 7 x 500")
+near(view.perHour, 7088, "profit per hour over the whole flip")
+
+-- Cancel at any step before done: cancelled, figures kept; sales on its auctions still count.
+local run2 = { lines = {} }
+C.flipStart(run2, { { id = 1, n = 2, top = 500 } }, function() return 0 end)
+C.historySync(hist, run2, 3000)
+local rec2 = hist.flips[1]
+eq(rec2 ~= rec and hist.flips[2] == rec, true, "history: newest first")
+C.flipBuy(run2, 1, 2, 1000)
+C.historySync(hist, run2, 3020)
+C.flipCancel(run2)
+C.historySync(hist, run2, 3030)
+eq(rec2.status .. ":" .. rec2.finish .. ":" .. rec2.steps[1], "cancelled:3030:30", "history: cancelled at Buy")
+eq(C.historyItem(rec2, rec2.items[1]).mark, "unsold", "cancelled: what was bought and not sold is unsold")
+eq(C.historyView(rec2, 5000).duration, 30, "cancelled: duration to the cancel")
+eq(C.historyView(rec2, 5000).perHour, nil, "no profit per hour under a minute")
+
+-- A flip bought and taken to its Sell step at once.
+local function sellRun(h, id, n, now)
+  local f = { lines = {} }
+  C.flipStart(f, { { id = id, n = n, top = 100 } }, function() return 0 end)
+  C.historySync(h, f, now)
+  C.flipBuy(f, id, n, n * 100)
+  for _ = 1, 4 do C.flipNext(f, function() return n end) end
+  C.historySync(h, f, now + 10)
+  return f
+end
+
+-- Two flips posting the same item: a sale goes to the oldest first, each capped at what it posted.
+local two = { flips = {} }
+local fa = sellRun(two, 7, 3, 100)
+C.flipPosted(fa, 7, 3)
+C.historySync(two, fa, 200)
+local fb = sellRun(two, 7, 2, 300)
+C.flipPosted(fb, 7, 2)
+C.historySync(two, fb, 400)
+eq(C.historyMail(two, "sold", 7, 4, 400, 500), 4, "a sale spread over two flips")
+eq(two.flips[2].items[1].sold .. ":" .. two.flips[1].items[1].sold, "3:1", "oldest flip first, capped at what it posted")
+eq(two.flips[2].status .. ":" .. two.flips[1].status, "done:going", "the oldest done, the newer still selling")
+C.flipCancel(fb)                                                -- New flip, at done
+C.historySync(two, fb, 600)
+eq(two.flips[1].status, "going", "ending a flip once done is no cancel")
+
+-- Back from done: the Sell step runs again, and the flip cannot end before it is done again.
+local fc = sellRun(two, 8, 1, 1000)
+C.flipPosted(fc, 8, 1)
+C.historySync(two, fc, 1100)
+C.flipBack(fc)
+C.historySync(two, fc, 1200)
+C.historyMail(two, "sold", 8, 1, 100, 1250)
+local recC = two.flips[1]
+eq(recC.status, "going", "back at Sell: all sold, still in progress")
+C.flipNext(fc, function() return 0 end)
+C.historySync(two, fc, 1300)
+eq(recC.status .. ":" .. recC.finish .. ":" .. recC.steps[5], "done:1300:190", "done again: ends when the steps end")
+
+-- A flip already going when the history arrived: its record starts now.
+local old = { lines = {}, step = 3 }
+C.listAdd(old.lines, 5, 3, 100).bought = 3
+C.historySync(hist, old, 4000)
+eq(hist.flips[1].start .. ":" .. hist.flips[1].step .. ":" .. hist.flips[1].items[1].bought, "4000:3:3", "history: a flip in progress starts now")
+eq(hist.flips[1].items[1].firstBuy, nil, "history: purchases made before it have no time")
+
+-- Summary: flips of the last 7 days, total profit and its average per hour.
+local sum = C.historySummary(hist.flips, 4000)
+eq(sum.week, 3, "summary: flips this week")
+near(sum.profit, 3150, "summary: total profit")
+near(sum.perHour, 7088, "summary: profit per hour over the flips that took time")
+eq(C.historySummary(hist.flips, 4000 + 8 * 86400).week, 0, "summary: older than 7 days")
+eq(C.historySummary({}, 1).perHour, nil, "summary: no flip, no average")
+
+-- The last 100 flips are kept.
+local many = { flips = {} }
+for i = 1, 101 do
+  local r = { lines = {} }
+  C.flipStart(r, { { id = 1, n = 1, top = 1 } }, function() return 0 end)
+  C.historySync(many, r, 100)
+end
+eq(#many.flips, 100, "history: 100 kept")
+eq(many.flips[1].id > many.flips[2].id, true, "history: ids stay unique at the same second")
+
 print(string.format("%d core assertions passed", count))

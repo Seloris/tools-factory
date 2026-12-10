@@ -793,3 +793,146 @@ function Core.mailPlan(lines, bags, perMail)
   for i = 1, min(perMail, #all) do list[i] = all[i] end
   return { list = list, mails = math.ceil(#all / perMail), owed = owed }
 end
+
+-- Flip history -----------------------------------------------------------------
+-- StockpileDB.flipHistory: { flips = { record, ... } }, newest first, the last HISTORY_KEEP kept. A record: { id, start,
+-- finish, status ("going", "done", "cancelled"), step (the flip's step last seen; nil once the flip window ended), stepAt
+-- (when that step began), steps ({ [1..5] = seconds }), doneAt (when the flip last reached done), last (latest sale or
+-- return), items }. An item: { id, n, bought,
+-- spent, unknown, posted, sold, revenue (after the cut), returned (expired or cancelled auctions), firstBuy, lastBuy,
+-- firstPost, lastSale }. Times are wall-clock seconds (time()), so a flip spanning a logout counts the time away.
+local HISTORY_KEEP, WEEK = 100, 7 * 86400
+
+function Core.duration(seconds)
+  local L, m = ns.L, floor(seconds / 60)
+  local h = floor(m / 60)
+  if m < 1 then return L.durNone end
+  if h < 1 then return format(L.durMin, m) end
+  if h < 24 then return format(L.durHour, h, m % 60) end
+  return format(L.durDay, floor(h / 24), h % 24)
+end
+
+local function recordOf(hist, id)
+  for _, r in ipairs(hist.flips) do
+    if r.id == id then return r end
+  end
+end
+
+local function itemOf(rec, id)
+  for _, it in ipairs(rec.items) do
+    if it.id == id then return it end
+  end
+end
+
+-- Done once the flip window ended (or reached done) and every item posted is sold or came back.
+local function historyCheck(rec, now)
+  if rec.status ~= "going" or (rec.step and rec.step ~= 6) then return end
+  for _, it in ipairs(rec.items) do
+    if it.sold + it.returned < it.posted then return end
+  end
+  rec.status, rec.finish = "done", max(rec.last or 0, rec.doneAt or now)   -- never before the steps' end
+end
+
+-- After every change of the flip (fl, StockpileDB.shopping): a flip going on with no record gets one (fl.recId); a step
+-- left credits its time; a purchase or a post stamps its time; the flip ending before done is a cancel, after done (New
+-- flip) the record waits for its sales. An item keeps its record when its line leaves the flip.
+function Core.historySync(hist, fl, now)
+  local rec = fl.recId and recordOf(hist, fl.recId)
+  if not rec then
+    fl.recId = nil
+    if not fl.step then return end
+    local id = hist.flips[1] and max(now, hist.flips[1].id + 1) or now
+    rec = { id = id, start = now, status = "going", step = fl.step, stepAt = now, steps = {}, items = {},
+      doneAt = fl.step == 6 and now or nil }
+    table.insert(hist.flips, 1, rec)
+    for i = #hist.flips, HISTORY_KEEP + 1, -1 do hist.flips[i] = nil end
+    fl.recId = id
+  end
+  local s = fl.step
+  if s ~= rec.step then
+    if rec.step and rec.step <= 5 then rec.steps[rec.step] = (rec.steps[rec.step] or 0) + now - rec.stepAt end
+    if not s and rec.step ~= 6 and rec.status == "going" then rec.status, rec.finish = "cancelled", now end
+    if s == 6 then rec.doneAt = now end
+    rec.step, rec.stepAt = s, now
+  end
+  for _, l in ipairs(fl.lines) do
+    local it = itemOf(rec, l.id)
+    if not it then   -- its figures so far, with no time: purchases made before the record have none
+      it = { id = l.id, bought = l.bought, posted = l.posted, sold = 0, revenue = 0, returned = 0 }
+      rec.items[#rec.items + 1] = it
+    end
+    if l.bought > it.bought then it.firstBuy, it.lastBuy = it.firstBuy or now, now end
+    if l.posted > it.posted then it.firstPost = it.firstPost or now end
+    it.n, it.bought, it.spent, it.unknown, it.posted = l.n, l.bought, l.spent, l.unknown, l.posted
+  end
+  if not s then fl.recId = nil end
+  historyCheck(rec, now)
+end
+
+-- An auction house mail taken: kind "sold" (n sold for gross, before the cut) or "returned" (n back, expired or
+-- cancelled), at (when the mail arrived). Counted on the oldest records holding the item, each capped at what it posted
+-- and has not yet sold or got back. Returns the quantity counted.
+function Core.historyMail(hist, kind, id, n, gross, at)
+  local counted = 0
+  for i = #hist.flips, 1, -1 do
+    local rec = hist.flips[i]
+    local it = itemOf(rec, id)
+    local take = it and min(n - counted, it.posted - it.sold - it.returned) or 0
+    if take > 0 then
+      if kind == "sold" then
+        it.sold, it.revenue = it.sold + take, it.revenue + gross * CUT * take / n
+        it.lastSale = max(it.lastSale or 0, at)
+      else
+        it.returned = it.returned + take
+      end
+      rec.last = max(rec.last or 0, at)
+      counted = counted + take
+      historyCheck(rec, at)
+    end
+  end
+  return counted
+end
+
+-- The time at each step, the current one running on.
+function Core.historySteps(rec, now)
+  local t = {}
+  for i = 1, 5 do t[i] = (rec.steps[i] or 0) + ((rec.step == i) and now - rec.stepAt or 0) end
+  return t
+end
+
+-- An item's figures: paid each (nil when unknown), time to buy and to sell (nil until known), realized profit (revenue
+-- less paid each × sold; nil without a paid each), mark: notBought, or unsold once the flip ended with some not sold.
+function Core.historyItem(rec, it)
+  local paid = it.bought > 0 and not it.unknown and (it.spent or 0) / it.bought or nil
+  local mark = (it.bought == 0 and "notBought") or (rec.status ~= "going" and it.sold < it.bought and "unsold") or nil
+  return { sold = it.sold, revenue = it.revenue, paid = paid, mark = mark,
+    buyTime = it.firstBuy and it.lastBuy - it.firstBuy,
+    sellTime = it.firstPost and it.lastSale and max(0, it.lastSale - it.firstPost),
+    profit = paid and it.revenue - it.sold * paid }
+end
+
+-- A flip's figures: duration (start to its end, or now while in progress), items, spent, revenue, realized profit (its
+-- items' known profits) and profit per hour (nil under a minute).
+function Core.historyView(rec, now)
+  local t = { duration = (rec.finish or now) - rec.start, items = #rec.items, spent = 0, revenue = 0, profit = 0 }
+  for _, it in ipairs(rec.items) do
+    local v = Core.historyItem(rec, it)
+    t.spent, t.revenue, t.profit = t.spent + (it.spent or 0), t.revenue + it.revenue, t.profit + (v.profit or 0)
+  end
+  t.perHour = t.duration >= 60 and t.profit * 3600 / t.duration or nil
+  return t
+end
+
+-- The summary line: flips started in the last 7 days, total profit of the flips kept, and their profit per hour over the
+-- flips that lasted a minute or more (nil without any).
+function Core.historySummary(flips, now)
+  local t, profit, seconds = { week = 0, profit = 0 }, 0, 0
+  for _, rec in ipairs(flips) do
+    local v = Core.historyView(rec, now)
+    if rec.start >= now - WEEK then t.week = t.week + 1 end
+    t.profit = t.profit + v.profit
+    if v.perHour then profit, seconds = profit + v.profit, seconds + v.duration end
+  end
+  t.perHour = seconds > 0 and profit * 3600 / seconds or nil
+  return t
+end
