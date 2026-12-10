@@ -3,6 +3,7 @@
 What changed in the application, for someone who reads no spec. One entry per piece of work that reaches the base branch, written by the work's last commit; never edited afterwards. Newest day first, newest entry first under its day. Format: `- {Added|Changed|Fixed} — {one or two sentences from the user's side: what they can now see or do}.`, then ` ([blueprint](blueprints/{file}))` for a blueprint's work.
 
 ## 2026-12-10
+- Added — The flip window's lines show each item's profit each (green or red, from the live price once Sell reads it) and the total bought, and the Buy card shows the expected profit of what is bought.
 - Fixed — Stockpile's flip window now sends the mail to your alt the way TradeSkillMaster does (a stack is split into a free bag slot first), counts as sent only what the game confirms, and says why when a mail is not sent; To buy is the real quantity listed at Blackwater (up to 3 days of sales) instead of 1, and a flip already going on reads what you bought as its target; Next and Back are always there, so a step never blocks you.
 
 ## 2026-12-08

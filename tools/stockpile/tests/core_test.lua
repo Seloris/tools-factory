@@ -817,5 +817,32 @@ eq(sized[3].n, 4, "no longer a flip: keeps its quantity")
 eq(sized[3].max, 100, "no longer a flip: keeps its max")
 eq(sized[4].n, 3, "a bought line is left as it is")
 eq(sized[5].n, 20, "no depth read (search timed out): the typed quantity stays")
+eq(sized[1].each, nil, "resize without a profit each leaves none")
+C.listResize(sized, { { id = 1, n = 14, top = 160, each = 700 } })
+eq(sized[1].each, 700, "resize: the flip's profit each follows")
+
+-- The flip window's Profit each and Total columns, and the expected profit of what is bought.
+local pf = { lines = {} }
+C.flipStart(pf, { { id = 1, n = 5, top = 1000, each = 300 }, { id = 2, n = 2, top = 500, each = -20 }, { id = 3, n = 4, top = 200 } },
+  function() return 0 end)
+local p1, p2, p3 = pf.lines[1], pf.lines[2], pf.lines[3]
+eq(p1.each, 300, "start: the flip's profit each is kept")
+eq(C.profitEach(p1), 300, "profit each: the flip's, without a live price")
+eq(C.profitEach(p3), nil, "profit each: unknown for a flip saved before it was kept")
+eq(C.lineTotal(p1), 0, "total: nothing bought")
+eq(C.flipProfit(pf.lines), 0, "expected profit: nothing bought")
+C.flipBuy(pf, 1, 3, 2700)
+C.flipBuy(pf, 2, 2)
+C.flipBuy(pf, 3, 1, 150)
+eq(C.lineTotal(p1), 2700, "total: bought at the price paid")
+eq(C.lineTotal(p2), 1000, "total: a price not read counts the max each")
+eq(C.flipProfit(pf.lines), 3 * 300 - 2 * 20, "expected profit: bought x profit each, a line without one left out")
+p1.live = 2000
+eq(C.profitEach(p1), 2000 * C.CUT - 900, "profit each at Sell: the live price after the cut, less the paid each")
+p2.live = 400
+eq(C.profitEach(p2), 400 * C.CUT - 500, "profit each at Sell: the max each when the paid each is unknown")
+p2.live = nil
+eq(C.profitEach(p2), -20, "profit each: back to the flip's once Sell finds nothing listed")
+eq(C.flipProfit({ p3 }), nil, "expected profit: unknown when no line has a profit each")
 
 print(string.format("%d core assertions passed", count))

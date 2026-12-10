@@ -463,7 +463,8 @@ end
 -- the bags, up to bought), sent (mailed to the alt), received (on the alt), posted }.
 -- The flip (StockpileDB.shopping): { lines, step (1 Buy, 2 Collect, 3 Send, 4 Receive, 5 Sell, 6 done; nil: none), base
 -- (the alt's bag counts when it first saw Receive) }; a line also keeps held (the buyer's bags at the start) and unknown
--- (a purchase whose price was not read).
+-- (a purchase whose price was not read), each (the profit each the flip computed, after the cut) and live (the price
+-- Sell proposed for it last, the lowest then less the undercut).
 
 function Core.listFind(lines, id)
   for i, line in ipairs(lines) do
@@ -526,7 +527,10 @@ end
 function Core.flipStart(fl, rows, have)
   if fl.step or #rows == 0 then return false end
   fl.lines, fl.base, fl.back = {}, nil, nil
-  for _, r in ipairs(rows) do Core.listAdd(fl.lines, r.id, r.n, r.top).held = have(r.id) end
+  for _, r in ipairs(rows) do
+    local l = Core.listAdd(fl.lines, r.id, r.n, r.top)
+    l.held, l.each = have(r.id), r.each
+  end
   fl.step = 1
   return true
 end
@@ -661,6 +665,25 @@ function Core.flipView(fl, have)
   return t
 end
 
+-- What a line's bought cost: at the paid each, else (a price not read) at the most each.
+function Core.lineTotal(line) return line.bought * (Core.paidEach(line) or line.max) end
+
+-- Profit each: at the live price after the cut, less the paid each (else the most each), once Sell read it; else the flip's.
+function Core.profitEach(line)
+  if not line.live then return line.each end
+  return line.live * CUT - (Core.paidEach(line) or line.max)
+end
+
+-- The expected profit of what is bought: bought x profit each, a line without one left out; nil when no line has one.
+function Core.flipProfit(lines)
+  local t
+  for _, l in ipairs(lines) do
+    local each = Core.profitEach(l)
+    if each then t = (t or 0) + l.bought * each end
+  end
+  return t
+end
+
 -- Sell: a price, the lowest now less the undercut or one typed: at least 1 copper; a commodity's rounded down to whole
 -- silver, at least 1 silver.
 function Core.flipPrice(unit, commodity)
@@ -686,7 +709,7 @@ function Core.listResize(lines, flips)
     if not Core.listDone(line) then
       local r = byId[line.id]
       if not r then gone = gone + 1
-      elseif not r.blind then line.n, line.max, sized = line.bought + r.n, r.top, sized + 1 end
+      elseif not r.blind then line.n, line.max, line.each, sized = line.bought + r.n, r.top, r.each, sized + 1 end
     end
   end
   return sized, gone

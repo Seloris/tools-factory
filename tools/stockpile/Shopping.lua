@@ -6,7 +6,7 @@ local money = Core.money
 
 -- The flip window: the flips ticked on the Flip tab, in five steps: 1 Buy at Blackwater, 2 Collect the mail, 3 Send to
 -- the alt, 4 Receive on the alt, 5 Sell at the faction's auction house.
-local W, H, ROW_H, ROWS = 460, 430, 22, 8
+local W, H, ROW_H, ROWS = 600, 430, 22, 8
 local PER_MAIL = ATTACHMENTS_MAX_SEND or 12
 local DIM, ORANGE, GREEN, GREY, RED = "|cffa8a8a8", "|cffffb400", "|cff3fe03f", "|cff808080", "|cffff4a4a"
 local DASH = GREY .. "—|r"
@@ -118,9 +118,9 @@ local cardCount = text(card, "GameFontHighlightSmall")
 cardCount:SetPoint("TOPLEFT", 10, -44)
 cardCount:SetPoint("TOPRIGHT", -10, -44)
 
--- Lines: item, then the step's two figures, and Sell at the Sell step. The columns after the item's sit from the line's
--- right edge: the item name takes the width the window gains.
-local A_X, B_X, GO_X = 228 - (W - 24), 306 - (W - 24), 390 - (W - 24)
+-- Lines: item, the step's two figures, Profit each and Total, and Sell at the Sell step. The columns after the item's sit
+-- from the line's right edge: the item name takes the width the window gains.
+local A_X, B_X, P_X, T_X, GO_X = -356, -278, -200, -124, -46
 local cols = CreateFrame("Frame", nil, w)
 cols:SetPoint("TOPLEFT", 12, -124)
 cols:SetPoint("TOPRIGHT", -12, -124)
@@ -133,7 +133,15 @@ colA:SetPoint("LEFT", cols, "RIGHT", A_X, 0)
 colA:SetWidth(72)
 local colB = text(cols, "GameFontDisableSmall", "RIGHT")
 colB:SetPoint("LEFT", cols, "RIGHT", B_X, 0)
-colB:SetWidth(80)
+colB:SetWidth(74)
+local colP = text(cols, "GameFontDisableSmall", "RIGHT")
+colP:SetPoint("LEFT", cols, "RIGHT", P_X, 0)
+colP:SetWidth(72)
+colP:SetText(L.colEach:upper())
+local colT = text(cols, "GameFontDisableSmall", "RIGHT")
+colT:SetPoint("LEFT", cols, "RIGHT", T_X, 0)
+colT:SetWidth(74)
+colT:SetText(L.colBoughtTotal:upper())
 
 -- rowsShown follows the window's height (OnSizeChanged); the lines are made as they are first needed.
 local rows, rowsShown = {}, ROWS
@@ -160,7 +168,13 @@ local function newRow(i)
   row.a:SetWidth(72)
   row.b = text(row, "GameFontHighlightSmall", "RIGHT")
   row.b:SetPoint("LEFT", row, "RIGHT", B_X, 0)
-  row.b:SetWidth(80)
+  row.b:SetWidth(74)
+  row.p = text(row, "GameFontHighlightSmall", "RIGHT")
+  row.p:SetPoint("LEFT", row, "RIGHT", P_X, 0)
+  row.p:SetWidth(72)
+  row.t = text(row, "GameFontHighlightSmall", "RIGHT")
+  row.t:SetPoint("LEFT", row, "RIGHT", T_X, 0)
+  row.t:SetWidth(74)
   row.go = CreateFrame("Button", nil, row, "UIPanelButtonTemplate")
   row.go:SetSize(-GO_X, 20)
   row.go:SetPoint("LEFT", row, "RIGHT", GO_X, 0)
@@ -426,7 +440,11 @@ function shop.sell(line)
   shop.render()
   ns.lowestNow(line.id, function(lowest, stopped)
     state.reading = nil
-    if not stopped and db.step == 5 and atFactionHouse() and Core.listFind(db.lines, line.id) then openRecap(line, lowest) end
+    if not stopped and db.step == 5 and atFactionHouse() and Core.listFind(db.lines, line.id) then
+      -- Profit each then follows the price proposed, the lowest now less the undercut; none listed: back to the flip's
+      line.live = lowest and Core.flipUndercut(lowest, StockpileDB.flipRules.undercut, ns.isCommodity(line.id) == true) or nil
+      openRecap(line, lowest)
+    end
     shop.render()
   end)
 end
@@ -581,6 +599,8 @@ end
 local COLS = { { L.colBuyBought, L.colMax }, { L.colInBags, L.colBuyBought }, { L.colToSend, L.colSent },
   { L.colReceived, L.colSent }, { L.colToSell, L.colPaid } }
 
+local function signed(copper) return (copper >= 0 and GREEN or RED) .. money(copper, true) .. "|r" end
+
 local function fillLine(row, e, done)
   local line, s = e.line, db.step
   row.line = line
@@ -599,7 +619,10 @@ local function fillLine(row, e, done)
     row.a:SetText(((s == 2 or s == 4) and e.a > 0 and not done) and ORANGE .. format("%d", e.a) .. "|r" or format("%d", e.a))
     row.b:SetText(format("%d", e.b))
   end
-  row.b:SetAlpha(done and 0.55 or 1)
+  local each = Core.profitEach(line)
+  row.p:SetText(each and signed(each) or DASH)
+  row.t:SetText(line.bought > 0 and money(Core.lineTotal(line)) or DASH)
+  for _, f in ipairs({ row.b, row.p, row.t }) do f:SetAlpha(done and 0.55 or 1) end
   row.go:SetShown(s == 5 and not done)
   if s == 5 and not done then
     row.go:SetText(state.reading == line.id and L.reading or L.sell)
@@ -631,7 +654,8 @@ local function fillCard(s, v)
     for _, line in ipairs(db.lines) do spent = spent + line.spent end
     cardBig:SetText(L.step1Big)
     cardDo:SetText(L.step1Do)
-    count = format(L.step1Count, v.got, v.total, money(spent))
+    local profit = Core.flipProfit(db.lines)
+    count = format(L.step1Count, v.got, v.total, money(spent), profit and signed(profit) .. DIM or "—")
   elseif s == 2 then
     cardBig:SetText(L.step2Big)
     cardDo:SetText(L.step2Do)
