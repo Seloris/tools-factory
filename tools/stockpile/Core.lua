@@ -417,9 +417,9 @@ function Core.flips(bw, home, rules, stats)
         if buy >= target then
           t.dear = t.dear + 1
         else
-          -- The listings, cheapest first, up to the highest price that still makes the profit each; no depth scanned
-          -- (an older scan) counts one at the lowest, never the whole quantity listed.
-          local levels = b[3] or { { buy, 1 } }
+          -- The listings, cheapest first, up to the highest price that still makes the profit each; no depth read
+          -- counts the whole quantity listed at the lowest, capped at the days of sales (Read price depth refines it).
+          local levels = b[3] or { { buy, listed } }
           local n, cost, used, top = 0, 0, 0, buy
           for _, l in ipairs(levels) do
             local p = l[1]
@@ -428,9 +428,7 @@ function Core.flips(bw, home, rules, stats)
             n, cost, used, top = n + q, cost + q * p, used + 1, p
           end
           local total = n * target * CUT - cost
-          -- no depth read: the gold rule weighs what the listings could reach, so the flip shows and can be ticked
-          local gate = b[3] and total or (target * CUT - buy) * min(listed, days)
-          if n == 0 or gate < rules.gold then
+          if n == 0 or total < rules.gold then
             t.low = t.low + 1
           else
             local m = Core.market(h[1], avg, sold, rate, n, h[2])   -- days: what is listed at home, plus what is bought
@@ -527,7 +525,7 @@ end
 -- (held), so that Collect counts only what came since.
 function Core.flipStart(fl, rows, have)
   if fl.step or #rows == 0 then return false end
-  fl.lines, fl.base = {}, nil
+  fl.lines, fl.base, fl.back = {}, nil, nil
   for _, r in ipairs(rows) do Core.listAdd(fl.lines, r.id, r.n, r.top).held = have(r.id) end
   fl.step = 1
   return true
@@ -542,34 +540,76 @@ function Core.flipBuy(fl, id, qty, paid)
   return Core.listBuy(fl.lines, id, qty, paid)
 end
 
--- Done buying, even partly: the lines with nothing bought leave; false while nothing is bought.
-function Core.flipDoneBuying(fl)
-  if fl.step ~= 1 then return false end
-  local any = false
-  for _, l in ipairs(fl.lines) do any = any or l.bought > 0 end
-  if not any then return false end
-  keepLines(fl, function(l) return l.bought > 0 end)
-  fl.step = 2
+-- The lines whose count(l) is over 0 stay, when there are any; otherwise all stay.
+local function keepAny(fl, count)
+  for _, l in ipairs(fl.lines) do
+    if count(l) > 0 then return keepLines(fl, function(x) return count(x) > 0 end) end
+  end
+end
+
+-- Next (Done buying at Buy), by hand, whether the step is complete or not: the step counts as done with what is known.
+-- Buy: the lines with nothing bought leave. Collect: what reached the bags (have(id)) since the start, up to bought, is
+-- what is sent and sold, a line with none leaving; with none in the bags at all, what was bought. Send: everything to send
+-- counts as sent (mailed another way); Receive: everything sent counts as received; Sell: the flip is done.
+-- False with no flip, or once done.
+function Core.flipNext(fl, have)
+  local s = fl.step
+  if not s or s > 5 then return false end
+  if s == 1 then
+    keepAny(fl, function(l) return l.bought end)
+  elseif s == 2 then
+    local any = false
+    for _, l in ipairs(fl.lines) do any = any or collected(l, have) > 0 end
+    -- never under what was already mailed (Back from Send or later, then Next)
+    for _, l in ipairs(fl.lines) do l.toSend = max(l.sent, any and collected(l, have) or l.bought) end
+    keepAny(fl, function(l) return l.toSend end)
+  elseif s == 3 then
+    for _, l in ipairs(fl.lines) do l.sent = max(l.sent, l.toSend) end
+  elseif s == 4 then
+    for _, l in ipairs(fl.lines) do l.received = max(l.received, l.sent) end
+  end
+  fl.step, fl.back = s + 1, nil
   return true
 end
 
--- Next at Collect: what reached the bags (have(id)) since the start, up to bought, is what is sent and sold; a line with
--- none leaves.
-function Core.flipCollected(fl, have)
-  if fl.step ~= 2 then return false end
-  local any = false
-  for _, l in ipairs(fl.lines) do any = any or collected(l, have) > 0 end
-  if not any then return false end
-  for _, l in ipairs(fl.lines) do l.toSend = collected(l, have) end
-  keepLines(fl, function(l) return l.toSend > 0 end)
-  fl.step = 3
+-- Back, by hand: the step before, its counts as they are, and it stays there until Next (back: no going on by itself);
+-- the lines that left the flip do not come back.
+function Core.flipBack(fl)
+  if not fl.step or fl.step < 2 then return false end
+  fl.step = fl.step - 1
+  fl.back = fl.step
   return true
 end
 
--- Send, Receive and Sell end by themselves once every line is sent, received or posted.
+-- A mail that left: what it carried, { { id, count } } read from its attachments, counts as sent, then Send may end.
+-- Returns the flip's items it carried, { { id, n } }, in order.
+function Core.flipSent(fl, items)
+  local out, byId = {}, {}
+  for _, it in ipairs(items) do
+    local l = Core.listFind(fl.lines, it[1])
+    if l then
+      l.sent = l.sent + it[2]
+      if not byId[it[1]] then
+        out[#out + 1] = { id = it[1], n = 0 }
+        byId[it[1]] = out[#out]
+      end
+      byId[it[1]].n = byId[it[1]].n + it[2]
+    end
+  end
+  Core.flipAdvance(fl)
+  return out
+end
+
+-- A flip saved before the To buy fix, whose quantity was 1 for an item without price depth: what was bought is the
+-- quantity, never less.
+function Core.keepBought(fl)
+  for _, l in ipairs(fl.lines) do l.n = max(l.n, l.bought) end
+end
+
+-- Send, Receive and Sell end by themselves once every line is sent, received or posted; a step gone back to waits for Next.
 function Core.flipAdvance(fl)
   local s = fl.step
-  if s ~= 3 and s ~= 4 and s ~= 5 then return end
+  if (s ~= 3 and s ~= 4 and s ~= 5) or fl.back == s then return end
   for _, l in ipairs(fl.lines) do
     if (s == 3 and l.sent < l.toSend) or (s == 4 and l.received < l.sent) or (s == 5 and l.posted < l.received) then return end
   end
@@ -600,7 +640,7 @@ function Core.flipPosted(fl, id, n)
 end
 
 -- Cancel flip, and New flip once done: nothing left of it.
-function Core.flipCancel(fl) fl.lines, fl.step, fl.base = {}, nil, nil end
+function Core.flipCancel(fl) fl.lines, fl.step, fl.base, fl.back = {}, nil, nil, nil end
 
 -- The step's lines: { line, a, b }, those still to do first, then the done ones, each in order; got of total for the
 -- card. a, b: bought / to buy, in bags / bought, to send / sent, received / sent, to sell / paid each.
@@ -661,8 +701,14 @@ function Core.mailPlan(lines, bags, perMail)
     local rest = max(0, line.toSend - line.sent)
     owed = owed + rest
     local stacks, used = bags[line.id] or {}, {}
+    for i, s in ipairs(stacks) do   -- a stack of exactly what is to send first, as TradeSkillMaster: no split then
+      if rest > 0 and s[3] == rest then
+        all[#all + 1] = { id = line.id, bag = s[1], slot = s[2], count = s[3], split = false }
+        rest, used[i] = 0, true
+      end
+    end
     for i, s in ipairs(stacks) do
-      if s[3] <= rest then
+      if not used[i] and s[3] <= rest then
         all[#all + 1] = { id = line.id, bag = s[1], slot = s[2], count = s[3], split = false }
         rest, used[i] = rest - s[3], true
       end

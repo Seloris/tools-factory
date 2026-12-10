@@ -221,20 +221,24 @@ mailNote:SetPoint("TOPLEFT", 0, -34)
 mailNote:SetPoint("TOPRIGHT", 0, -34)
 mailNote:SetWordWrap(true)
 
--- Footer: what the step's button does, Cancel flip, and the step's button.
+-- Footer: what the step's buttons do, Back, Cancel flip, and Next (Done buying, New flip).
 local footLine = fill(w, "ARTWORK", 0.2, 0.2, 0.2)
 footLine:SetPoint("BOTTOMLEFT", 12, 40)
 footLine:SetPoint("BOTTOMRIGHT", -12, 40)
 footLine:SetHeight(1)
 local mainButton = CreateFrame("Button", nil, w, "UIPanelButtonTemplate")
-mainButton:SetSize(110, 22)
+mainButton:SetSize(100, 22)
 mainButton:SetPoint("BOTTOMRIGHT", -18, 10)   -- clear of the resize grip
 local cancelButton = CreateFrame("Button", nil, w, "UIPanelButtonTemplate")
-cancelButton:SetSize(96, 22)
+cancelButton:SetSize(90, 22)
 cancelButton:SetText(L.cancelFlip)
+cancelButton:SetPoint("RIGHT", mainButton, "LEFT", -6, 0)
+local backButton = CreateFrame("Button", nil, w, "UIPanelButtonTemplate")
+backButton:SetSize(60, 22)
+backButton:SetText(L.back)
 local footHint = text(w, "GameFontDisableSmall")
 footHint:SetPoint("BOTTOMLEFT", 12, 10)
-footHint:SetPoint("RIGHT", cancelButton, "LEFT", -8, 0)
+footHint:SetPoint("RIGHT", backButton, "LEFT", -8, 0)
 footHint:SetHeight(24)
 footHint:SetWordWrap(true)
 
@@ -252,11 +256,14 @@ cancelButton:SetScript("OnClick", function()
   StaticPopup_Show(CANCEL_POPUP, n)
 end)
 
--- Done buying, Next, or New flip once done.
+-- Done buying or Next, by hand at any step, or New flip once done; Back to the step before.
 mainButton:SetScript("OnClick", function()
-  if db.step == 1 then Core.flipDoneBuying(db)
-  elseif db.step == 2 then Core.flipCollected(db, have)
-  elseif db.step == 6 then Core.flipCancel(db) end
+  if db.step == 6 then Core.flipCancel(db) else Core.flipNext(db, have) end
+  state.offset, state.sel = 0, nil
+  changed()
+end)
+backButton:SetScript("OnClick", function()
+  Core.flipBack(db)
   state.offset, state.sel = 0, nil
   changed()
 end)
@@ -445,35 +452,98 @@ end
 local SEND_TIMEOUT = 15   -- seconds for a mail to fill and leave; past it, its attachments go back to the bags
 
 -- failed: the mail did not leave, so its attachments go back to the bags and nothing counts as sent.
-local function stopSending(msg, failed)
+local function stopSending(why, failed)
   if failed then ClearSendMail() end
-  if msg then chat(msg) end
+  if why then chat(format(L.mailFailed, why)) end
   state.sending = nil
   changed()
 end
 
--- One attachment at a time: the client fills a slot later (MAIL_SEND_INFO_UPDATE), then the next goes; then the mail.
-local function step()
+-- A free slot of a plain bag, for a split stack.
+local function freeSlot()
+  for bag = 0, NUM_TOTAL_EQUIPPED_BAG_SLOTS or 4 do
+    local free, family = C_Container.GetContainerNumFreeSlots(bag)
+    if free > 0 and family == 0 then
+      for slot = 1, C_Container.GetContainerNumSlots(bag) do
+        if not C_Container.GetContainerItemInfo(bag, slot) then return bag, slot end
+      end
+    end
+  end
+end
+
+-- What the mail being written carries: { { id, count } }, read from its slots.
+local function attachments()
+  local items = {}
+  for i = 1, PER_MAIL do
+    local _, id, _, count = GetSendMailItem(i)
+    if id then items[#items + 1] = { id, count } end
+  end
+  return items
+end
+
+-- Sent once every attachment shows in the mail (the client may show the last one a moment later: MAIL_SEND_INFO_UPDATE);
+-- what it carries then is what counts once it leaves.
+local function sendWhenFilled()
   local q = state.sending
-  if not q or q.mailing then return end
-  if q.pending then
-    if not HasSendMailItem(q.pending) then return end
-    q.pending = nil
+  if not (q and q.attached) or q.mailing then return end
+  local items = attachments()
+  if #items < q.attached then return end
+  q.items, q.mailing = items, true
+  SetSendMailMoney(0)
+  SetSendMailCOD(0)
+  SendMail(q.to, L.mailSubject, "")
+end
+
+-- As TradeSkillMaster mails (LibTSMService Mail/Internal/Send.lua): a stack to split goes first to a free bag slot, which
+-- then stands for it in the mail's plan; each attachment is picked up from its bag slot and dropped on the mail's first
+-- free slot; then SendMail, counted only on its success event.
+local function attachAll()
+  local q = state.sending
+  if not q or q.split or q.attached then return end
+  local plan = q.plan
+  if #plan.list == 0 then return stopSending(L.whyGone, true) end
+  for _, a in ipairs(plan.list) do
+    if a.split then
+      local bag, slot = freeSlot()
+      if not bag then return stopSending(L.whyNoSlot, true) end
+      C_Container.SplitContainerItem(a.bag, a.slot, a.count)
+      local split = GetCursorInfo() == "item"
+      if split then C_Container.PickupContainerItem(bag, slot) end
+      if not split or GetCursorInfo() then
+        ClearCursor()
+        return stopSending(format(L.whySplit, itemName(a.id)), true)
+      end
+      q.split = { bag, slot, a }   -- BAG_UPDATE_DELAYED or ITEM_LOCK_CHANGED goes on once the new stack is in place
+      return
+    end
   end
-  if q.i > #q.list then
-    q.mailing = true
-    return SendMail(q.to, L.mailSubject, "")
+  for _, a in ipairs(plan.list) do
+    C_Container.PickupContainerItem(a.bag, a.slot)
+    if GetCursorInfo() ~= "item" then
+      ClearCursor()
+      return stopSending(format(L.whyPickup, itemName(a.id)), true)
+    end
+    ClickSendMailItemButton()
+    if GetCursorInfo() then
+      ClearCursor()
+      return stopSending(format(L.whyAttach, itemName(a.id)), true)
+    end
   end
-  local a = q.list[q.i]
-  if a.split then C_Container.SplitContainerItem(a.bag, a.slot, a.count) else C_Container.PickupContainerItem(a.bag, a.slot) end
-  if GetCursorInfo() ~= "item" then return stopSending(L.mailFailed, true) end
-  ClickSendMailItemButton(q.i)
-  if GetCursorInfo() then
-    ClearCursor()
-    return stopSending(L.mailFailed, true)
-  end
-  q.pending, q.i = q.i, q.i + 1
-  return step()
+  q.attached = #plan.list
+  sendWhenFilled()
+end
+
+-- The split stack in place, it and its source no longer locked: it stands for the split in the plan, and the mail goes on.
+local function splitDone()
+  local q = state.sending
+  local s = q and q.split
+  if not s then return end
+  local a = s[3]
+  local made, from = C_Container.GetContainerItemInfo(s[1], s[2]), C_Container.GetContainerItemInfo(a.bag, a.slot)
+  if not made or made.isLocked or (from and from.isLocked) then return end
+  q.split = nil
+  a.bag, a.slot, a.split = s[1], s[2], false
+  attachAll()
 end
 
 local function send()
@@ -483,16 +553,16 @@ local function send()
   if #plan.list == 0 then return end
   if SendMailFrame and not SendMailFrame:IsShown() and MailFrameTab_OnClick then pcall(MailFrameTab_OnClick, MailFrameTab2, 2) end
   ClearSendMail()
-  local q = { list = plan.list, i = 1, to = db.alt }
+  local q = { to = db.alt, plan = plan }
   state.sending = q
   changed()
-  -- A mail whose slots never fill is dropped after SEND_TIMEOUT; once SendMail is called, only MAIL_SEND_SUCCESS or
-  -- MAIL_FAILED end it, so a late success still counts.
+  -- A mail that does not fill is dropped after SEND_TIMEOUT; once SendMail is called, only its success or MAIL_FAILED
+  -- end it, so a late success still counts.
   -- shortcut: a mail sent with neither answer keeps Send busy until /reload.
   C_Timer.After(SEND_TIMEOUT, function()
-    if state.sending == q and not q.mailing then stopSending(L.mailFailed, true) end
+    if state.sending == q and not q.mailing then stopSending(L.whyTimeout, true) end
   end)
-  step()
+  attachAll()
 end
 sendButton:SetScript("OnClick", send)
 
@@ -500,17 +570,10 @@ sendButton:SetScript("OnClick", send)
 -- is sent, the flip goes on to Receive.
 local function mailSent()
   local q = state.sending
-  local counts, order = {}, {}
-  for _, a in ipairs(q.list) do
-    local line = Core.listFind(db.lines, a.id)
-    if line then line.sent = line.sent + a.count end
-    if not counts[a.id] then order[#order + 1] = a.id end
-    counts[a.id] = (counts[a.id] or 0) + a.count
-  end
-  Core.flipAdvance(db)
   local parts = {}
-  for i, id in ipairs(order) do parts[i] = format("%d %s", counts[id], itemLink(id)) end
-  stopSending(format(L.sentChat, q.to, table.concat(parts, ", ")))
+  for i, c in ipairs(Core.flipSent(db, q.items)) do parts[i] = format("%d %s", c.n, itemLink(c.id)) end
+  chat(format(L.sentChat, q.to, table.concat(parts, ", ")))
+  stopSending()
 end
 
 -- Render ---------------------------------------------------------------------
@@ -595,7 +658,7 @@ local function fillCard(s, v)
   bar:SetWidth(max(1, (w:GetWidth() - 44) * (v.total > 0 and v.got / v.total or 0)))
 end
 
-local FOOT = { L.step1Foot, L.step2Foot, "", L.step4Foot, L.step5Foot, "" }
+local FOOT = { L.step1Foot, L.step2Foot, "", L.step4Foot, L.step5Foot, "" }   -- a step not complete: L.notDone
 
 function shop.render()
   if not db or not w:IsShown() then return end
@@ -623,19 +686,16 @@ function shop.render()
     for _, e in ipairs(v.done) do shown[#shown + 1] = { e, true } end
     depthButton:SetEnabled(#v.open > 0)
     cancelButton:SetShown(s < 6)
-    cancelButton:ClearAllPoints()
-    if s == 1 or s == 2 or s == 6 then
-      cancelButton:SetPoint("RIGHT", mainButton, "LEFT", -6, 0)
-    else
-      cancelButton:SetPoint("BOTTOMRIGHT", -18, 10)
-    end
-    footHint:SetText(FOOT[s])
-    mainButton:SetShown(s == 1 or s == 2 or s == 6)
-    mainButton:SetText((s == 1 and L.doneBuying) or (s == 2 and L.next) or L.newFlip)
-    mainButton:SetEnabled(s == 6 or (s == 1 and v.got > 0) or (s == 2 and v.got > 0))
+    backButton:SetShown(s > 1)
+    backButton:ClearAllPoints()
+    backButton:SetPoint("RIGHT", s < 6 and cancelButton or mainButton, "LEFT", -6, 0)
+    footHint:SetText(s < 6 and v.got < v.total and L.notDone[s] or FOOT[s])
+    mainButton:Show()
+    mainButton:SetText((s == 1 and L.doneBuying) or (s == 6 and L.newFlip) or L.next)
     if not altBox:HasFocus() then altBox:SetText(db.alt or "") end
   else
     mainButton:Hide()
+    backButton:Hide()
   end
   state.offset = max(0, min(state.offset, #shown - rowsShown))
   for i = #rows + 1, rowsShown do rows[i] = newRow(i) end
@@ -729,7 +789,8 @@ end)
 
 local events = CreateFrame("Frame")
 for _, e in ipairs({ "ADDON_LOADED", "PLAYER_ENTERING_WORLD", "BAG_UPDATE_DELAYED", "GET_ITEM_INFO_RECEIVED", "MAIL_SHOW",
-  "MAIL_CLOSED", "MAIL_SEND_INFO_UPDATE", "MAIL_SEND_SUCCESS", "MAIL_FAILED", "COMMODITY_PRICE_UPDATED",
+  "MAIL_CLOSED", "MAIL_SEND_INFO_UPDATE", "MAIL_SEND_SUCCESS", "MAIL_SUCCESS", "MAIL_FAILED", "UI_ERROR_MESSAGE", "ITEM_LOCK_CHANGED",
+  "COMMODITY_PRICE_UPDATED",
   "COMMODITY_PURCHASE_SUCCEEDED", "COMMODITY_PURCHASE_FAILED", "AUCTION_HOUSE_PURCHASE_COMPLETED", "AUCTION_HOUSE_SHOW",
   "AUCTION_HOUSE_CLOSED", "ITEM_SEARCH_RESULTS_UPDATED", "AUCTION_HOUSE_AUCTION_CREATED" }) do
   events:RegisterEvent(e)
@@ -741,6 +802,10 @@ events:SetScript("OnEvent", function(_, event, a1, a2)
     StockpileDB.shopping = StockpileDB.shopping or { lines = {} }
     db = StockpileDB.shopping
     if not db.step then wipe(db.lines) end   -- the former shopping list's lines; its alt stays
+    if not db.keptBought then   -- once: a flip saved while To buy read 1 without price depth
+      Core.keepBought(db)
+      db.keptBought = true
+    end
     if db.size then w:SetSize(ns.ui.fitSize(db.size, W, H)) end
     if db.point then
       w:ClearAllPoints()
@@ -757,19 +822,26 @@ events:SetScript("OnEvent", function(_, event, a1, a2)
   elseif event == "BAG_UPDATE_DELAYED" then
     receive()
     changed()
+    splitDone()
   elseif event == "MAIL_SHOW" then
     state.mailbox = true
     shop.render()
   elseif event == "MAIL_CLOSED" then
     state.mailbox = false
-    if state.sending and not state.sending.mailing then state.sending = nil end   -- a mail sent waits for its answer
+    if state.sending and not state.sending.mailing then stopSending(L.whyClosed) end   -- a mail sent waits for its answer
     shop.render()
   elseif event == "MAIL_SEND_INFO_UPDATE" then
-    step()
-  elseif event == "MAIL_SEND_SUCCESS" then
+    sendWhenFilled()
+    shop.render()
+  elseif event == "MAIL_SEND_SUCCESS" or event == "MAIL_SUCCESS" then   -- TradeSkillMaster waits for MAIL_SUCCESS
     if state.sending and state.sending.mailing then mailSent() end
   elseif event == "MAIL_FAILED" then
-    if state.sending then stopSending(L.mailFailed, true) end
+    if state.sending then stopSending(state.sending.err or L.whyRefused, true) end
+  elseif event == "UI_ERROR_MESSAGE" then
+    -- (errorType, message): why the game refuses the mail, once it is sent
+    if state.sending and state.sending.mailing then state.sending.err = a2 end
+  elseif event == "ITEM_LOCK_CHANGED" then
+    splitDone()
   elseif event == "COMMODITY_PRICE_UPDATED" then
     commodityTotal = a2   -- unit price, total price
   elseif event == "COMMODITY_PURCHASE_SUCCEEDED" then

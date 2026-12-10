@@ -310,8 +310,11 @@ eq(minimal.list[1].single, false, "no depth scanned: one at the lowest, no singl
 eq(minimal.list[1].blind, true, "no depth scanned: marked")
 eq(fl.list[1].blind, false, "depth scanned: not marked")
 local blindGate = C.flips({ [7] = { 500, 100 } }, { [7] = { 1100, 1 } }, { sold = 0, pct = 0, gold = G }, function() return 1100, 10 end)
-eq(#blindGate.list, 1, "no depth: the gold rule weighs min(listed, 3 days), so a flip under 1g each still shows")
-eq(blindGate.list[1].n, 1, "no depth: still one to buy at the lowest")
+eq(#blindGate.list, 1, "no depth: the gold rule weighs the line's quantity, so a flip under 1g each still shows")
+eq(blindGate.list[1].n, 30, "no depth: to buy is the quantity listed at the lowest, capped at 3 days of sales, never 1")
+eq(blindGate.list[1].cost, 30 * 500, "no depth: the cost of that quantity at the lowest")
+eq(C.flips({ [7] = { 500, 20 } }, { [7] = { 1100, 1 } }, { sold = 0, pct = 0, gold = G }, function() return 1100, 10 end)
+  .list[1].n, 20, "no depth: all listed when under 3 days of sales")
 eq(#C.flips({ [7] = { 500, 10 } }, { [7] = { 1100, 1 } }, { sold = 0, pct = 0, gold = G }, function() return 1100, 10 end).list, 0,
   "no depth: 10 listed at 5s 45c each stay under 1g")
 
@@ -430,9 +433,7 @@ eq(fl.step .. ":" .. #fl.lines, "1:3", "start: step Buy, one line per tick")
 eq(fl.lines[3].n .. "/" .. fl.lines[3].max, "50/8200", "start: the flip's quantity and dearest price that pays")
 eq(fl.lines[3].held, 4, "start: what the bags held is kept")
 eq(C.flipStart(fl, picks, startHave), false, "one flip at a time")
-eq(C.flipCollected(fl, function() return 5 end), false, "collect refused at step Buy")
-
-eq(C.flipDoneBuying(fl), false, "done buying refused with nothing bought")
+eq(C.flipBack(fl), false, "no step before Buy")
 eq(fl.step, 1, "still buying")
 eq(C.flipBuy(fl, 9, 1, 100), nil, "a purchase off the flip is ignored")
 C.flipBuy(fl, 1, 6, 744000)
@@ -442,7 +443,7 @@ eq(#v.open .. ":" .. #v.done, "2:1", "buy view: two still to buy, one bought")
 eq(v.open[1].line.id .. "/" .. v.open[2].line.id .. "/" .. v.done[1].line.id, "2/3/1", "buy view: still to buy first, in order")
 eq(v.open[2].a .. "/" .. v.open[2].b, "30/50", "buy view: bought over to buy")
 eq(v.got .. "/" .. v.total, "36/62", "buy view: progress")
-eq(C.flipDoneBuying(fl), true, "done buying, partly bought")
+eq(C.flipNext(fl, startHave), true, "done buying, partly bought")
 eq(fl.step .. ":" .. #fl.lines, "2:2", "collect: the line with nothing bought leaves")
 eq(C.flipBuy(fl, 1, 1, 1), nil, "purchases count only at step Buy")
 eq(fl.lines[1].bought, 6, "purchase after Buy not counted")
@@ -455,20 +456,21 @@ bagsOf[3] = 3
 eq(C.flipView(fl, have).got, 6, "collect view: fewer than held at the start counts none")
 bagsOf[3] = 28
 eq(#v.done .. ":" .. v.done[1].line.id, "1:1", "collect view: all in the bags is done")
-eq(C.flipCollected(fl, function() return 0 end), false, "next refused with none in the bags")
 bagsOf[1] = 9
-eq(C.flipCollected(fl, have), true, "next")
+eq(C.flipNext(fl, have), true, "next")
 eq(fl.step, 3, "send step")
 eq(fl.lines[1].toSend .. "/" .. fl.lines[2].toSend, "6/24", "to send: come since the start, capped at bought")
 local plan = C.mailPlan(fl.lines, { [1] = { { 0, 1, 9 } }, [3] = { { 0, 2, 20 }, { 0, 3, 4 } } }, 12)
 eq(#plan.list .. ":" .. plan.owed, "3:30", "send: the plan covers what is to send")
-fl.lines[1].sent = 6
-C.flipAdvance(fl)
+local carried = C.flipSent(fl, { { 1, 4 }, { 9, 5 }, { 1, 2 } })
+eq(#carried .. ":" .. carried[1].id .. ":" .. carried[1].n, "1:1:6", "a mail sent: its flip items, summed, others left out")
+eq(fl.lines[1].sent, 6, "a mail sent: what it carried counts as sent")
 eq(fl.step, 3, "send: not all sent yet")
 v = C.flipView(fl, have)
 eq(v.open[1].a .. "/" .. v.open[1].b, "24/0", "send view: to send and sent")
-fl.lines[2].sent = 24
-C.flipAdvance(fl)
+C.flipSent(fl, {})
+eq(fl.lines[2].sent .. ":" .. fl.step, "0:3", "an empty mail counts nothing")
+C.flipSent(fl, { { 3, 24 } })
 eq(fl.step, 4, "everything sent: receive step by itself")
 
 local altBags = { [1] = 2, [3] = 0 }
@@ -507,6 +509,57 @@ eq(fl.step, 6, "everything posted: the flip is done")
 C.flipCancel(fl)
 eq(tostring(fl.step) .. ":" .. #fl.lines .. ":" .. tostring(fl.base), "nil:0:nil", "cancel or new flip: nothing left")
 eq(C.flipStart(fl, picks, startHave), true, "a new flip starts after")
+
+-- Next and Back by hand, at any step, complete or not.
+local none = function() return 0 end
+eq(C.flipNext(fl, none), true, "next at Buy with nothing bought")
+eq(fl.step .. ":" .. #fl.lines, "2:3", "nothing bought: every line stays")
+eq(C.flipBack(fl), true, "back")
+eq(fl.step, 1, "back to Buy")
+C.flipBuy(fl, 1, 6, 744000)
+C.flipBuy(fl, 3, 30, 246000)
+C.flipNext(fl, startHave)
+eq(C.flipNext(fl, none), true, "next at Collect with none in the bags")
+eq(fl.step .. ":" .. fl.lines[1].toSend .. "/" .. fl.lines[2].toSend, "3:6/30", "none in the bags: what was bought is to send")
+fl.lines[1].sent = 2
+eq(C.flipNext(fl, none), true, "next at Send, partly sent (the mail failed, sent another way)")
+eq(fl.step .. ":" .. fl.lines[1].sent .. "/" .. fl.lines[2].sent, "4:6/30", "next at Send: everything to send counts as sent")
+eq(C.flipBack(fl), true, "back from Receive")
+eq(fl.step .. ":" .. fl.lines[1].sent, "3:6", "back: the counts stay")
+C.flipNext(fl, none)
+fl.lines[2].received = 10
+eq(C.flipNext(fl, none), true, "next at Receive, partly received")
+eq(fl.step .. ":" .. fl.lines[1].received .. "/" .. fl.lines[2].received, "5:6/30", "next at Receive: everything sent is received")
+eq(C.flipBack(fl), true, "back from Sell, everything received")
+C.flipReceive(fl, function() return 99 end)
+eq(fl.step, 4, "back: a step gone back to waits for Next, a bag change does not move it on")
+eq(C.flipBack(fl) and C.flipBack(fl), true, "back to Collect, after mailing")
+bagsOf[1], bagsOf[3] = 2, 4   -- mailed: gone from the bags, but 2 of item 1 came since
+C.flipNext(fl, have)
+eq(fl.step .. ":" .. #fl.lines .. ":" .. fl.lines[1].toSend .. "/" .. fl.lines[2].toSend, "3:2:6/30",
+  "back to Collect then Next: what was mailed stays to send, no line drops")
+C.flipNext(fl, none)
+C.flipNext(fl, none)
+eq(fl.step, 5, "next again up to Sell")
+eq(C.flipNext(fl, none), true, "next at Sell")
+eq(fl.step, 6, "next at Sell: the flip is done")
+eq(C.flipNext(fl, none), false, "no next once done")
+eq(C.flipBack(fl), true, "back from done")
+eq(fl.step, 5, "back to Sell")
+C.flipCancel(fl)
+eq(C.flipNext(fl, none) or C.flipBack(fl), false, "no next nor back without a flip")
+
+-- Next at Send with a line that has nothing to send: it stays at 0 and the flip goes on.
+local zero = { step = 3, lines = { C.listAdd({}, 1, 5, 100), C.listAdd({}, 2, 5, 100) } }
+zero.lines[1].toSend = 5
+eq(C.flipNext(zero, none), true, "next at Send with a line to send 0")
+eq(zero.step .. ":" .. zero.lines[1].sent .. "/" .. zero.lines[2].sent, "4:5/0", "nothing to send: nothing counted sent")
+
+-- A flip saved before the To buy fix: what was bought is the quantity, never less.
+local old = { lines = { C.listAdd({}, 1, 1, 100), C.listAdd({}, 2, 40, 100) } }
+old.lines[1].bought, old.lines[2].bought = 200, 3
+C.keepBought(old)
+eq(old.lines[1].n .. "/" .. old.lines[2].n, "200/40", "saved flip: 200 bought of 1 reads 200 / 200; a bigger quantity stays")
 
 -- Sell: the lowest now less the undercut, at least 1 copper; a commodity's rounded down to whole silver, at least 1
 -- silver; what it brings after the cut and the profit.
@@ -547,6 +600,11 @@ mail[2].sent = 7
 eq(#C.mailPlan(mail, bags, 12).list .. ":" .. C.mailPlan(mail, bags, 12).owed, "1:2", "mail: owed left")
 mail[1].sent, mail[2].sent = 6, 7
 eq(C.mailPlan(mail, bags, 12).owed, 0, "mail: nothing owed")
+local exact = C.mailPlan({ { id = 1, toSend = 15, sent = 0 } }, { [1] = { { 0, 1, 5 }, { 0, 2, 15 } } }, 12).list
+eq(#exact .. ":" .. exact[1].slot .. ":" .. exact[1].count .. ":" .. tostring(exact[1].split), "1:2:15:false",
+  "mail: a stack of exactly what is to send goes first, whole, no split")
+local after = C.mailPlan({ { id = 1, toSend = 15, sent = 0 } }, { [1] = { { 0, 1, 20 } } }, 12).list
+eq(#after .. ":" .. after[1].count .. ":" .. tostring(after[1].split), "1:15:true", "mail: 15 of a stack of 20, one split")
 local many = { C.listAdd({}, 5, 30, 1) }
 many[1].toSend = 30
 local ones = {}
