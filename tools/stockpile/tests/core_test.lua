@@ -342,6 +342,14 @@ eq(fl.list[1].cost, 837, "cost of that listing only")
 near(fl.list[1].total, 871, "profit of that listing only")
 eq(fl.list[1].listed, 1195, "total listed kept for the tooltip")
 eq(fl.spend, 837, "spend over the listings worth buying")
+-- Regression: the depth read after buying out the scan's lowest prices the flip from what is left, not that lowest.
+fl = C.flips({ [9] = { 837, 1195, { { 2269, 73 }, { 2369, 333 } } } }, { [9] = { 2500, 10 } }, rules, icecapStats)
+eq(#fl.list .. ":" .. fl.dear .. ":" .. fl.low, "0:1:0",
+  "regression: the scan's lowest bought out, what is left is over the target: not cheaper (stale lowest said profit too low)")
+fl = C.flips({ [9] = { 837, 1195, { { 1500, 50 }, { 2400, 10 } } } }, { [9] = { 2500, 10 } }, rules, icecapStats)
+eq(fl.list[1].buy, 1500, "regression: Buy is the depth's cheapest, not the scan's stale lowest")
+eq(fl.list[1].n, 50, "depth: only the 15s level pays against the 17s 98c target")
+eq(fl.list[1].days, 1974, "the row carries its days of sales, for the depth sizing")
 
 -- Several levels: the highest price that still meets the rules, then 3 days of sales.
 local deep = { [8] = { 100, 65, { { 100, 5 }, { 150, 10 }, { 300, 50 } } } }
@@ -862,20 +870,35 @@ local sized = { C.listAdd({}, 1, 1, 100), C.listAdd({}, 2, 4, 100), C.listAdd({}
   C.listAdd({}, 5, 20, 100) }
 sized[2].bought = 1
 sized[4].bought = 3
-local a, b = C.listResize(sized, { { id = 1, n = 12, top = 150 }, { id = 2, n = 5, top = 120 }, { id = 4, n = 9, top = 1 },
-  { id = 5, n = 1, top = 90, blind = true } })
+local a, b = C.listResize(sized, { { id = 1, n = 12, top = 150, days = 30 }, { id = 2, n = 5, top = 120, days = 30 },
+  { id = 4, n = 9, top = 1, days = 30 }, { id = 5, n = 1, top = 90, blind = true, days = 30 } })
 eq(a, 2, "two lines sized")
 eq(b, 1, "one no longer pays")
 eq(sized[1].n, 12, "quantity from the depth")
 eq(sized[1].max, 150, "most each: the dearest listing that pays")
 eq(sized[2].n, 6, "partly bought: the flip's quantity on top of what is bought")
-eq(sized[3].n, 4, "no longer a flip: keeps its quantity")
+eq(sized[3].n, 0, "regression: no longer a flip: stops at what is bought (none), no phantom quantity left to buy")
 eq(sized[3].max, 100, "no longer a flip: keeps its max")
 eq(sized[4].n, 3, "a bought line is left as it is")
 eq(sized[5].n, 20, "no depth read (search timed out): the typed quantity stays")
 eq(sized[1].each, nil, "resize without a profit each leaves none")
-C.listResize(sized, { { id = 1, n = 14, top = 160, each = 700 } })
+C.listResize(sized, { { id = 1, n = 14, top = 160, each = 700, days = 30 } })
 eq(sized[1].each, 700, "resize: the flip's profit each follows")
+-- Regression (report: 1000 to buy when only 100 were listed): a blind line of 1000, 100 bought at the lowest; the depth
+-- read then finds nothing left that pays: the line stops at 100, done.
+local blindLine = C.listAdd({}, 6, 1000, 500)
+blindLine.bought = 100
+eq(select(2, C.listResize({ blindLine }, {})), 1, "regression: counted as no longer paying")
+eq(blindLine.n, 100, "regression: stops at the 100 bought, not 100 of 1000")
+eq(C.listDone(blindLine), true, "regression: the line is done")
+-- Regression: 60 bought, the depth still finds 80 that pay, the flip's days of sales are 100: 40 more, not 80.
+local capped = C.listAdd({}, 7, 100, 500)
+capped.bought = 60
+C.listResize({ capped }, { { id = 7, n = 80, top = 520, days = 100 } })
+eq(capped.n, 100, "regression: what is bought plus the depth's quantity never passes the days of sales")
+capped.bought, capped.n = 120, 130
+C.listResize({ capped }, { { id = 7, n = 80, top = 520, days = 100 } })
+eq(capped.n, 120, "regression: bought past the days of sales already: nothing more to buy")
 
 -- The flip window's Profit each and Total columns, and the expected profit of what is bought.
 local pf = { lines = {} }
@@ -900,6 +923,17 @@ eq(C.profitEach(p2), 400 * C.CUT - 500, "profit each at Sell: the max each when 
 p2.live = nil
 eq(C.profitEach(p2), -20, "profit each: back to the flip's once Sell finds nothing listed")
 eq(C.flipProfit({ p3 }), nil, "expected profit: unknown when no line has a profit each")
+-- Regression: bought dearer than the flip planned (a commodity buy fills the cheapest, then dearer listings): the loss
+-- shows at Buy, from the target after the cut less the paid each, not the flip's planned profit each.
+local dear = { lines = {} }
+C.flipStart(dear, { { id = 1, n = 10, top = 500, target = 1000, each = 450 } }, function() return 0 end)
+local dl = dear.lines[1]
+eq(C.profitEach(dl), 450, "nothing bought: the flip's profit each")
+C.flipBuy(dear, 1, 10, 10 * 1100)
+eq(C.profitEach(dl), 1000 * C.CUT - 1100, "regression: paid 11s each for a 10s target: the loss after the cut")
+eq(C.flipProfit(dear.lines), 10 * (1000 * C.CUT - 1100), "regression: the expected profit is a loss")
+dl.live = 1200
+eq(C.profitEach(dl), 1200 * C.CUT - 1100, "the live price at Sell still wins")
 
 -- Goods Sell, not in the bags: where the goods are, in that order, the empty places left out.
 local where = C.whereHeld({ bank = 3, mail = 0, alts = 5, warbank = 2, posted = 4 })

@@ -1388,15 +1388,19 @@ function ns.rescan()
 end
 
 -- The shopping list's price depth search, at the Blackwater auction house: the depth of its ids listed in Blackwater's last
--- scan, written into that scan, so flips count only the listings that pay; onEnd(flip list) once read, else onEnd().
-function ns.depthSearch(ids, onEnd)
+-- scan, written into that scan, so flips count only the listings that pay; onEnd(flip list) once read, else onEnd();
+-- quiet (read by itself): no chat line but a stop's.
+function ns.depthSearch(ids, onEnd, quiet)
   local bw, wanted = scans()[BLACKWATER], {}
   if state.house ~= BLACKWATER then chat(L.openBw); return onEnd() end
   if Scan.running() then chat(L.depthBusy); return onEnd() end
   for _, id in ipairs(ids) do
     if bw and bw.items[id] then wanted[#wanted + 1] = id end
   end
-  if #wanted == 0 then chat(L.depthNone); return onEnd() end
+  if #wanted == 0 then
+    if not quiet then chat(L.depthNone) end
+    return onEnd()
+  end
   state.scanning, state.scanned, state.depthDone, state.depthOf, state.rescanTotal = BLACKWATER, 0, 0, #wanted, nil
   Scan.depth(bw.items, wanted, {
     onProgress = function(_, done, total)
@@ -1406,7 +1410,8 @@ function ns.depthSearch(ids, onEnd)
     onDone = function()
       computeFlips()   -- not refresh(): the main window may be closed while the list is open
       ns.render()
-      onEnd(state.flip.list)
+      if not state.flipReady and not quiet then chat(L.depthNoFlips) end   -- no flips computed: nothing to size by
+      onEnd(state.flipReady and state.flip.list or nil)
     end,
     onStop = function(reason)
       chat(format(L.depthStopped, reason))

@@ -430,7 +430,8 @@ end
 function Core.flips(bw, home, rules, stats)
   local t = { list = {}, spend = 0, profit = 0, dear = 0, slow = 0, low = 0 }
   for id, b in pairs(bw) do
-    local h, buy, listed = home[id], b[1], b[2]
+    -- a depth read since the scan: its cheapest, not the scan's lowest, bought out since maybe
+    local h, buy, listed = home[id], b[3] and b[3][1][1] or b[1], b[2]
     if not h or buy >= h[1] then
       t.dear = t.dear + 1
     else
@@ -461,7 +462,7 @@ function Core.flips(bw, home, rules, stats)
             local m = Core.market(h[1], avg, sold, rate, n, h[2])   -- days: what is listed at home, plus what is bought
             t.list[#t.list + 1] = { id = id, buy = buy, top = top, listed = listed, home = h[1], homeListed = h[2],
               target = target, capped = cap < h[1], cap = cap, avg = avg, sold = sold, rate = rate, each = total / n, pct = total / cost,
-              n = n, all = n < days, single = b[3] ~= nil and used == 1 and n < days, blind = b[3] == nil, cost = cost, total = total,
+              n = n, days = days, all = n < days, single = b[3] ~= nil and used == 1 and n < days, blind = b[3] == nil, cost = cost, total = total,
               indicator = m, kind = Core.flipKind(m) }
             t.spend, t.profit = t.spend + cost, t.profit + total
           end
@@ -695,10 +696,13 @@ end
 -- What a line's bought cost: at the paid each, else (a price not read) at the most each.
 function Core.lineTotal(line) return line.bought * (Core.paidEach(line) or line.max) end
 
--- Profit each: at the live price after the cut, less the paid each (else the most each), once Sell read it; else the flip's.
+-- Profit each: at the live price after the cut, less the paid each (else the most each), once Sell read it; else, once
+-- the paid each is known, the target after the cut less it, so a dear purchase shows its loss at Buy; else the flip's.
 function Core.profitEach(line)
-  if not line.live then return line.each end
-  return line.live * CUT - (Core.paidEach(line) or line.max)
+  local paid = Core.paidEach(line)
+  if line.live then return line.live * CUT - (paid or line.max) end
+  if paid and line.target then return line.target * CUT - paid end
+  return line.each
 end
 
 -- The expected profit of what is bought: bought x profit each, a line without one left out; nil when no line has one.
@@ -743,16 +747,20 @@ function Core.goodsFromFlip(e, sell, paid, qty)
 end
 
 -- After the price depth search at the Buy step: each line still to buy whose item now has its depth and is still a flip
--- takes the flip's quantity on top of what it has bought, and the dearest listing that pays as the most each; a line whose
--- item no longer pays keeps its own, as does one whose search read nothing (blind). Returns lines sized, lines gone.
+-- takes the flip's quantity on top of what it has bought, never past the flip's days of sales in all, and the dearest
+-- listing that pays as the most each; a line whose item no longer pays stops at what it has bought (nothing left that
+-- pays); one whose search read nothing (blind) keeps its own. Returns lines sized, lines gone.
 function Core.listResize(lines, flips)
   local byId, sized, gone = {}, 0, 0
   for _, r in ipairs(flips) do byId[r.id] = r end
   for _, line in ipairs(lines) do
     if not Core.listDone(line) then
       local r = byId[line.id]
-      if not r then gone = gone + 1
-      elseif not r.blind then line.n, line.max, line.each, sized = line.bought + r.n, r.top, r.each, sized + 1 end
+      if not r then line.n, gone = line.bought, gone + 1
+      elseif not r.blind then
+        line.n = min(line.bought + r.n, max(line.bought, r.days))
+        line.max, line.each, sized = r.top, r.each, sized + 1
+      end
     end
   end
   return sized, gone

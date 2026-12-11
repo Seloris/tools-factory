@@ -282,8 +282,13 @@ backButton:SetScript("OnClick", function()
   changed()
 end)
 
--- Read price depth: the Blackwater depth of the lines still to buy, then each takes how many its flip now says to buy.
-depthButton:SetScript("OnClick", function()
+-- commodities: confirmed purchases waiting for their answer, oldest first (the game answers them in order);
+-- commodityTotal: the price of the purchase being confirmed; auctions: item buys by auction id.
+local commodities, commodityTotal, auctions = {}, nil, {}
+
+-- Read price depth: the Blackwater depth of the lines still to buy, then each takes how many its flip now says to buy;
+-- auto: read by itself, no chat line but a stop's.
+local function readDepth(auto)
   local ids = {}
   for _, line in ipairs(db.lines) do
     if not Core.listDone(line) then ids[#ids + 1] = line.id end
@@ -292,11 +297,22 @@ depthButton:SetScript("OnClick", function()
   ns.depthSearch(ids, function(flipList)
     if flipList then
       local sized, gone = Core.listResize(db.lines, flipList)
-      chat(format(L.depthDone, sized) .. (gone > 0 and format(L.depthGone, gone) or ""))
+      if not auto then chat(format(L.depthDone, sized) .. (gone > 0 and format(L.depthGone, gone) or "")) end
     end
     changed()
-  end)
-end)
+  end, auto)
+end
+depthButton:SetScript("OnClick", function() readDepth() end)
+
+-- At the Blackwater auction house the Buy step reads the price depth by itself, so that no line is bought on a count
+-- that prices every listing at the lowest; never while a commodity purchase waits, whose search it would replace.
+local function autoDepth()
+  if not (db and db.step == 1 and ns.house() == "Blackwater" and not Scan.running()) then return end
+  if commodityTotal or #commodities > 0 then return end
+  for _, line in ipairs(db.lines) do
+    if not Core.listDone(line) then return readDepth(true) end
+  end
+end
 
 -- Recap: the Sell step's price, read at the click, before posting ---------------
 
@@ -805,6 +821,7 @@ function shop.start(picked)
   state.offset, state.sel = 0, nil
   w:Show()
   changed()
+  autoDepth()
 end
 
 -- On the alt at Receive, what reached its bags counts as received.
@@ -842,10 +859,6 @@ end)
 -- Purchases ------------------------------------------------------------------
 -- The game's and TradeSkillMaster's auction windows both buy through C_AuctionHouse: what is bought is read from the
 -- call, then counted when the game confirms the purchase. Purchases arrive by mail, so the bags cannot tell.
-
--- commodities: confirmed purchases waiting for their answer, oldest first (the game answers them in order);
--- commodityTotal: the price of the purchase being confirmed; auctions: item buys by auction id.
-local commodities, commodityTotal, auctions = {}, nil, {}
 
 local function bought(p)
   local line = p and Core.flipBuy(db, p.id, p.n, p.paid)
@@ -1053,6 +1066,7 @@ events:SetScript("OnEvent", function(_, event, a1, a2)
     auctionCreated()
   elseif event == "AUCTION_HOUSE_SHOW" then
     C_Timer.After(0, shop.render)   -- once UI.lua knows which house is open
+    C_Timer.After(1, autoDepth)     -- after the auction window's own opening queries, which would stop it
   elseif event == "AUCTION_HOUSE_CLOSED" then
     wipe(commodities)
     wipe(auctions)

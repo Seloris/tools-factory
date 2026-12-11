@@ -2,6 +2,9 @@
 
 What changed in the application, for someone who reads no spec. One entry per piece of work that reaches the base branch, written by the work's last commit; never edited afterwards. Newest day first, newest entry first under its day. Format: `- {Added|Changed|Fixed} — {one or two sentences from the user's side: what they can now see or do}.`, then ` ([blueprint](blueprints/{file}))` for a blueprint's work.
 
+## 2026-12-11
+- Fixed — Stockpile's flip Buy step no longer asks you to buy more than pays: reading the price depth (now done by itself at the Blackwater auction house) stops a line at what you bought once nothing left pays, instead of keeping a quantity such as 1000 when only 100 were cheap, never asks past three days of sales, and prices the flip from the listings still there; a purchase dearer than planned now shows its loss in Profit each right away.
+
 ## 2026-12-10
 - Fixed — Stockpile now undercuts the lowest price by exactly 1 copper everywhere it proposes a price (75s 00c gives 74s 99c, commodities too), and the Undercut rule is gone from the Flip tab's Rules; the price boxes of the post confirmation and the Sell recap take copper (1s99c, 1g 2s 3c, or 199 for 199 copper) and post exactly what you typed, and the red warning names the live lowest and the price proposed.
 - Added — Stockpile has a History tab: every flip is recorded from Start flip to its last sale, with the time spent at each step and, per item, what was planned, bought and paid, how long it took to buy and to sell, what it sold for after the cut and its real profit; a summary line gives the flips of the week, the total profit and the average profit per hour. Sales count when you take the auction house's mail; the last 100 flips are kept.
