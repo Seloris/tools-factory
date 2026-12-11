@@ -3,6 +3,7 @@
 What changed in the application, for someone who reads no spec. One entry per piece of work that reaches the base branch, written by the work's last commit; never edited afterwards. Newest day first, newest entry first under its day. Format: `- {Added|Changed|Fixed} — {one or two sentences from the user's side: what they can now see or do}.`, then ` ([blueprint](blueprints/{file}))` for a blueprint's work.
 
 ## 2026-12-11
+- Added — Stockpile has a Vendor tab: it scans the auction house for items listed under what a merchant pays for them, lists each with its profit (minimum profit each to set), buys them one click per auction or two per commodity (price checked, then confirmed), and sells what it bought to a merchant with one button, never your own stock. ([blueprint](blueprints/2026-12-11-vendor-scan.md))
 - Fixed — Stockpile's flip Buy step no longer asks you to buy more than pays: reading the price depth (now done by itself at the Blackwater auction house) stops a line at what you bought once nothing left pays, instead of keeping a quantity such as 1000 when only 100 were cheap, never asks past three days of sales, and prices the flip from the listings still there; a purchase dearer than planned now shows its loss in Profit each right away.
 
 ## 2026-12-10

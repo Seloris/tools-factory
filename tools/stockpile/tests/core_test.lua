@@ -1095,4 +1095,68 @@ end
 eq(#many.flips, 100, "history: 100 kept")
 eq(many.flips[1].id > many.flips[2].id, true, "history: ids stay unique at the same second")
 
+-- Vendor: candidates from the browse, lines from the depth, totals, the bought ledger.
+local sells = { [1] = 100, [2] = 50, [3] = 0, [4] = 80 }
+local function sellOf(id) return sells[id] or 0 end
+local keys = C.vendorCandidates({
+  { itemKey = { itemID = 1 }, minPrice = 60 },
+  { itemKey = { itemID = 2 }, minPrice = 50 },
+  { itemKey = { itemID = 3 }, minPrice = 10 },
+  { itemKey = { itemID = 4 }, minPrice = 79 },
+  { itemKey = { itemID = 4, battlePetSpeciesID = 7 }, minPrice = 1 },
+}, sellOf, 1)
+eq(#keys .. ":" .. keys[1].itemID .. ":" .. keys[2].itemID, "2:1:4", "vendor: equal, no sell price and pets left out")
+eq(#C.vendorCandidates({ { itemKey = { itemID = 4 }, minPrice = 79 } }, sellOf, 2), 0, "vendor: under the minimum left out")
+eq(#C.vendorCandidates({ { minPrice = 5 }, { itemKey = { itemID = 1 } } }, sellOf, 1), 0,
+  "vendor: a row with no item key or no lowest buyout left out")
+
+local found = {
+  { id = 1, vendor = 100, levels = { { 99, 10 }, { 60, 5 }, { 100, 3 } } },
+  { id = 4, vendor = 80, auctions = { { 70, 2, 501, 140 }, { 50, 1, 502, 50 } }, levels = { { 50, 1 } } },
+  { id = 9, vendor = nil, levels = { { 1, 1 } } },
+}
+local lines = C.vendorLines(found, 1)
+eq(#lines, 3, "vendor: one line per auction, one per commodity, equal to vendor and no sell price left out")
+eq(lines[1].id .. ":" .. lines[1].n .. ":" .. lines[1].cost .. ":" .. lines[1].total, "1:15:1290:210",
+  "vendor: a commodity adds up its levels that pay, biggest total profit first")
+eq(lines[1].each == 86 and lines[1].profit == 14, true, "vendor: a commodity line's each is its average")
+eq(lines[2].auctionID .. ":" .. lines[2].total, "502:30", "vendor: an auction keeps its id")
+eq(lines[3].cost .. ":" .. lines[3].total, "140:20", "vendor: then the next auction, at its buyout")
+local strict = C.vendorLines(found, 20)
+eq(#strict .. ":" .. strict[1].n .. ":" .. strict[1].total, "2:5:200", "vendor: the minimum filters the levels at once")
+
+eq(C.vendorQuoteOk(lines[1], 1290, 1), true, "vendor: a quote at the listed cost pays")
+eq(C.vendorQuoteOk(lines[1], 1291, 1), false, "vendor: a quote above the listed cost refused, even if it still pays")
+eq(C.vendorQuoteOk(lines[1], 1290, 15), false, "vendor: a quote under the minimum no longer pays")
+eq(C.vendorQuoteOk(lines[1], nil, 1), false, "vendor: no quote, no purchase")
+
+local totals = { spent = 0, profit = 0 }
+eq(C.vendorBought(totals, lines[2], 50), 30, "vendor: profit of a purchase")
+eq(C.vendorBought(totals, lines[1], 1200), 300, "vendor: profit at the price the game took")
+eq(totals.spent .. ":" .. totals.profit, "1250:330", "vendor: totals sum the purchases")
+local left = C.vendorLines(found, 1)
+eq(#left .. ":" .. left[1].auctionID, "1:501", "vendor: bought lines leave the list")
+left[1].src.gone = true   -- a line gone
+eq(#C.vendorLines(found, 1), 0, "vendor: gone lines leave the list")
+
+local mine, alt = {}, {}
+C.ledgerAdd(mine, 1, 5)
+C.ledgerAdd(mine, 1, 3)
+C.ledgerAdd(alt, 1, 2)
+eq(mine[1] .. ":" .. alt[1], "8:2", "ledger: added per character")
+local pick, n = C.ledgerPick(8, { { 0, 1, 5 }, { 0, 2, 20 }, { 1, 3, 3 }, { 1, 4, 1 } })
+eq(#pick .. ":" .. n .. ":" .. pick[2][2], "2:8:3", "ledger: never more than bought, a bigger stack stays")
+eq(#C.ledgerPick(0, { { 0, 1, 1 } }) .. ":" .. select(2, C.ledgerPick(0, { { 0, 1, 1 } })), "0:0", "ledger: nothing left")
+eq(#C.ledgerPick(5, {}) .. ":" .. select(2, C.ledgerPick(5, {})), "0:0", "ledger: no slot")
+eq(C.ledgerSellable(mine, function() return { { 0, 1, 3 } } end) .. ":"
+  .. C.ledgerSellable(mine, function() return { { 0, 1, 5 }, { 0, 2, 20 }, { 1, 3, 3 } } end), "3:8",
+  "ledger: sellable capped at bought and at held")
+eq(C.ledgerSellable(mine, function() return { { 0, 1, 20 } } end), 0,
+  "ledger: only a stack bigger than bought held, nothing sellable")
+C.ledgerForget(mine, 1, 6)
+eq(mine[1], 2, "ledger: what is sold is forgotten")
+C.ledgerForget(mine, 1, 2)
+eq(mine[1], nil, "ledger: all sold, the item leaves")
+eq(alt[1], 2, "ledger: the other character's untouched")
+
 print(string.format("%d core assertions passed", count))

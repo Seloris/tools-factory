@@ -350,4 +350,29 @@ ns.L = {
   unsold = " (%d unsold)",
   hintHistory = "Click a flip to see its items and the time spent at each step. A flip runs from Start flip to its last "
     .. "sale; sales count when you take the auction house's mail. The last 100 flips are kept.",
+
+  tabVendor = "Vendor",
+  vendorScan = "Scan for vendor profit",
+  vendorReading = "Reading listings %d/%d",
+  vendorMin = "Minimum profit each",
+  colQty = "Qty", colBuyoutEach = "Buyout each", colVendorEach = "Vendor each", colProfitEach = "Profit each",
+  colTotalProfit = "Total profit",
+  vendorBuy = "Buy",
+  vendorConfirm = "Confirm %d at %s",
+  vendorBuyAll = "Buy all (%d)",
+  vendorSell = "Sell bought items (%d)",
+  vendorSellClosed = "Open a merchant to sell",
+  vendorTotals = "Spent %s   ·   expected profit %s",
+  vendorBought = "Stockpile: bought %d %s for %s profit at a vendor.",
+  vendorGone = "%s: gone, skipped.",
+  vendorMerchant = "Stockpile: %d items bought for vendor: sell them from the Vendor tab.",
+  vendorStopped = "Stockpile: vendor scan stopped, %s. Nothing new is listed.",
+  vendorNoMoney = "Stockpile: not enough gold for this purchase.",
+  vendorEmptyTitle = "Scan an auction house for vendor profit",
+  vendorEmptyText = "At an auction house, Scan for vendor profit lists the auctions listed under the price a merchant "
+    .. "pays for them.",
+  vendorNoneTitle = "Nothing under its vendor price",
+  vendorNoneText = "Nothing is listed under its vendor sell price at this auction house. Scan again later.",
+  hintVendor = "Scan finds the auctions listed under their vendor sell price. Buy and Buy all buy one auction or one "
+    .. "confirmation per click. Sell bought items sells them at a merchant.",
 }

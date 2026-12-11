@@ -941,3 +941,91 @@ function Core.historySummary(flips, now)
   t.perHour = seconds > 0 and profit * 3600 / seconds or nil
   return t
 end
+
+-- Vendor ----------------------------------------------------------------------
+-- Auctions listed under what a merchant pays for them (no auction house cut: a merchant takes it all).
+
+local function pays(each, vendor, minEach) return each < vendor and vendor - each >= minEach end
+
+-- A vendor scan's candidates: the item keys of the browse rows (pets left out) whose lowest buyout pays;
+-- sellOf(itemID): the price a merchant pays, 0 for none.
+function Core.vendorCandidates(rows, sellOf, minEach)
+  local keys = {}
+  for _, row in ipairs(rows) do
+    local key, p = row.itemKey, row.minPrice
+    if key and (key.battlePetSpeciesID or 0) == 0 and p and p > 0 and pays(p, sellOf(key.itemID), minEach) then
+      keys[#keys + 1] = key
+    end
+  end
+  return keys
+end
+
+-- found: { { id, vendor, levels = { { price each, quantity } }, auctions = { { price each, quantity, auctionID, buyout } } } },
+-- auctions for an item sold by auction, levels for a commodity. One line per auction that pays, one per commodity adding
+-- up its levels that pay (the game sells a commodity's cheapest units first, and the levels that pay are the cheapest),
+-- none gone (src.gone; a commodity's src is its item); each is the average a commodity line costs; biggest total profit first.
+local function vendorLine(id, src, n, cost, vendor, auctionID)
+  return { id = id, src = src, n = n, cost = cost, each = cost / n, vendor = vendor, profit = vendor - cost / n,
+    total = vendor * n - cost, auctionID = auctionID }
+end
+
+function Core.vendorLines(found, minEach)
+  local lines = {}
+  for _, it in ipairs(found) do
+    local vendor = it.vendor or 0
+    if it.auctions then
+      for _, a in ipairs(it.auctions) do
+        if not a.gone and pays(a[1], vendor, minEach) then
+          lines[#lines + 1] = vendorLine(it.id, a, a[2], a[4] or a[1] * a[2], vendor, a[3])
+        end
+      end
+    elseif not it.gone then
+      local n, cost = 0, 0
+      for _, l in ipairs(it.levels or {}) do
+        if pays(l[1], vendor, minEach) then n, cost = n + l[2], cost + l[1] * l[2] end
+      end
+      if n > 0 then lines[#lines + 1] = vendorLine(it.id, it, n, cost, vendor) end
+    end
+  end
+  table.sort(lines, function(a, b) return a.total > b.total end)
+  return lines
+end
+
+-- A commodity's quote (its total for the line's quantity) is no more than the line's listed cost, and still pays.
+function Core.vendorQuoteOk(line, total, minEach)
+  return total ~= nil and total <= line.cost and pays(total / line.n, line.vendor, minEach)
+end
+
+-- A line bought for paid: it leaves the list, the scan's totals { spent, profit } count it; returns its profit.
+function Core.vendorBought(totals, line, paid)
+  local profit = line.vendor * line.n - paid
+  line.src.gone = true
+  totals.spent, totals.profit = totals.spent + paid, totals.profit + profit
+  return profit
+end
+
+-- A character's bought ledger: { [itemID] = quantity the Vendor tab bought, not sold yet }.
+function Core.ledgerAdd(ledger, id, n) ledger[id] = (ledger[id] or 0) + n end
+
+function Core.ledgerForget(ledger, id, n)
+  local left = (ledger[id] or 0) - n
+  ledger[id] = left > 0 and left or nil
+end
+
+-- The bag slots { { bag, slot, count } } a merchant may take, never more than left in all: a slot sells whole, so a stack
+-- bigger than what is left stays. Returns them and their count.
+function Core.ledgerPick(left, slots)
+  local pick, n = {}, 0
+  for _, s in ipairs(slots) do
+    if n + s[3] <= left then pick[#pick + 1], n = s, n + s[3] end
+  end
+  return pick, n
+end
+
+-- What the ledger lets sell of the bag slots held (slotsOf(itemID), as Core.ledgerPick takes them), all items summed:
+-- what a sale really picks.
+function Core.ledgerSellable(ledger, slotsOf)
+  local n = 0
+  for id, bought in pairs(ledger) do n = n + select(2, Core.ledgerPick(bought, slotsOf(id))) end
+  return n
+end

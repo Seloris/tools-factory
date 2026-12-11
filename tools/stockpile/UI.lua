@@ -245,7 +245,8 @@ local function newTab(key, label, anchor)
   tabs[key] = b
   return b
 end
-newTab("deals", L.tabDeals, newTab("goods", L.tabGoods, newTab("flip", L.tabFlip, newTab("history", L.tabHistory))))
+newTab("deals", L.tabDeals, newTab("goods", L.tabGoods, newTab("flip", L.tabFlip, newTab("history", L.tabHistory,
+  newTab("vendor", L.tabVendor)))))
 local function newBadge(tab)
   local badge = CreateFrame("Frame", nil, tab)
   badge:SetSize(20, 14)
@@ -1072,6 +1073,8 @@ local function fillTable(list, slots, newSlot, fillOne)
     if e then fillOne(row, e) end
   end
 end
+-- for the Vendor tab (Vendor.lua): fields, not locals, the main chunk being near Lua 5.1's 200 locals
+ns.ui.newTableFrame, ns.ui.layout, ns.ui.spanBelow, ns.ui.fillTable = newTableFrame, layout, spanBelow, fillTable
 
 -- Deals: a column's cards from the scroll offset, as many as fit.
 local function fillColumn(col, shown)
@@ -1187,18 +1190,29 @@ do
   end
 
   -- History tab: the summary line over the flips kept, newest first, an opened flip followed by its steps and items.
+  -- The Vendor tab (vendor): the same window cleared, its lines filled by Vendor.lua, its empty text given back.
   -- On the other tabs it only gives back the cards and Check prices; true when it filled the window.
-  function fillHistory(on)
-    for _, c in ipairs(cards) do c:SetShown(not on) end
+  function fillHistory(on, vendor)
+    local whole = on or vendor
+    for _, c in ipairs(cards) do c:SetShown(not whole) end
     histSummary:SetShown(on)
     history:Hide()
-    checkButton:SetShown(not on)
-    if not on then return false end
+    checkButton:SetShown(not whole)
+    local vTitle, vText = ns.vendor.fill(vendor)
+    if not whole then return false end
     for _, part in ipairs({ warn, nextBar, columns.buy, columns.sell, strip, goods, flips, tsmButton, listButton,
       rescanButton }) do part:Hide() end
     content:ClearAllPoints()
     content:SetPoint("TOPLEFT", 16, -118)
     content:SetPoint("TOPRIGHT", -16, -118)
+    hint:SetWidth(f:GetWidth() - 32 - 20)
+    if vendor then
+      emptyTitle:SetText(vTitle or "")
+      emptyText:SetText(vText or "")
+      empty:SetShown(vTitle ~= nil)
+      hint:SetText(L.hintVendor)
+      return true
+    end
     local kept = StockpileDB.flipHistory and StockpileDB.flipHistory.flips or {}
     local s = Core.historySummary(kept, time())
     histSummary:SetText(format(L.histSummary, s.week, gain(s.profit), gain(s.perHour)))
@@ -1216,7 +1230,6 @@ do
     end
     history:SetShown(#list > 0)
     fillTable(list, histRows, newHistRow, fillHistRow)
-    hint:SetWidth(f:GetWidth() - 32 - 20)
     hint:SetText(L.hintHistory)
     return true
   end
@@ -1246,6 +1259,7 @@ local function relayout()
   goods:SetHeight(20 + rowsShown * ROW_H)
   flips:SetHeight(20 + rowsShown * ROW_H)
   history:SetHeight(20 + rowsShown * ROW_H)
+  ns.vendor.lines:SetHeight(20 + rowsShown * ROW_H)
 end
 
 function ns.render()
@@ -1264,7 +1278,7 @@ function ns.render()
   badge.text:SetText(format("%d", count))
   flipBadge:SetShown(#flip.list > 0)
   flipBadge.text:SetText(format("%d", #flip.list))
-  if fillHistory(state.tab == "history") then return end
+  if fillHistory(state.tab == "history", state.tab == "vendor") then return end
   if onFlip then fillFlipCards(tsm) else fillCards(t, tsm, n) end
 
   warn:SetShown(not tsm)
@@ -1353,8 +1367,8 @@ function ns.rulesChanged()
 end
 
 -- Scans the open auction house, or rescans the items of its last scan (ids); only a whole one replaces the house's last
--- scan.
-local function scanHouse(ids)
+-- scan. after (the Vendor tab's scan): after(browse rows) once the scan is recorded, after(nil) when it stops.
+local function scanHouse(ids, after)
   local house = state.house
   if not house or Scan.running() then return end
   state.scanning, state.scanned, state.depthOf, state.rescanTotal = house, 0, nil, ids and #ids
@@ -1363,22 +1377,29 @@ local function scanHouse(ids)
       state.scanned = n
       ns.render()
     end,
-    onDone = function(items, n)
+    onDone = function(items, n, rows)
       scans()[house] = { time = time(), count = n, items = items }
       wipe(statsCache)
       chat(format(ids and L.rescanDone or L.scanDone, houseName(house), Core.thousands(n)))
       refresh()
+      if after then
+        state.scanning = nil   -- what follows (the Vendor tab's searches) is not this house's scan
+        after(rows)
+      end
     end,
     onStop = function(reason)
       chat(format(ids and L.rescanStopped or L.scanStopped, reason))
       ns.render()
+      if after then after(nil) end
     end,
   }
   if ids then Scan.rescan(ids, handlers) else Scan.start(handlers) end
   ns.render()
 end
 
-function ns.scan() scanHouse() end
+function ns.scan(after) scanHouse(nil, after) end
+-- The percent of the house's scan going on, nil when unknown.
+function ns.scanPct() return Scan.running() and state.scanning and scanPct(state.scanning) end
 
 -- Rescan searches the items of the house's last scan, a batch at a time; clicked while it runs, it stops it.
 function ns.rescan()

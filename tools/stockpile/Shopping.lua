@@ -867,8 +867,10 @@ local function bought(p)
   changed()
 end
 
+-- A Vendor tab purchase (ns.vendorBuying, Vendor.lua) never counts for the flip; a commodity's keeps its place in the
+-- queue as false, since the game answers in order.
 hooksecurefunc(C_AuctionHouse, "ConfirmCommoditiesPurchase", function(itemID, quantity)
-  commodities[#commodities + 1] = { id = itemID, n = quantity, paid = commodityTotal }
+  commodities[#commodities + 1] = not ns.vendorBuying and { id = itemID, n = quantity, paid = commodityTotal }
   commodityTotal = nil
 end)
 -- The auction's item, else (no info for it any more) the row of the last item search that holds it.
@@ -884,7 +886,7 @@ local function auctionItem(auctionID)
 end
 hooksecurefunc(C_AuctionHouse, "PlaceBid", function(auctionID, bid)
   local info = auctionItem(auctionID)
-  if info then auctions[auctionID] = { id = info.itemKey.itemID, n = info.quantity or 1, paid = bid } end
+  if info and not ns.vendorBuying then auctions[auctionID] = { id = info.itemKey.itemID, n = info.quantity or 1, paid = bid } end
 end)
 
 -- Sales ----------------------------------------------------------------------

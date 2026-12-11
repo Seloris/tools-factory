@@ -75,8 +75,10 @@ function nextDepth()
     return
   end
   pcall(run.onProgress, run.count, run.done, #run.wanted)   -- a window that fails to draw must not wedge the scan
-  -- a post's search (run.mine) that gets no answer stops, so it is told from an item no one else lists
-  send(function() C_AuctionHouse.SendSearchQuery(C_AuctionHouse.MakeItemKey(id), PRICE_SORTS, true) end,
+  -- a post's search (run.mine) that gets no answer stops, so it is told from an item no one else lists; an id may be a
+  -- browse row's item key (the Vendor tab's gear, searched as listed)
+  local key = type(id) == "table" and id or C_AuctionHouse.MakeItemKey(id)
+  send(function() C_AuctionHouse.SendSearchQuery(key, PRICE_SORTS, true) end,
     not run.mine and skipDepth or nil, DEPTH_TIMEOUT)
 end
 
@@ -98,25 +100,31 @@ local function nextBatch()
   send(function() C_AuctionHouse.SearchForItemKeys(keys, {}) end)
 end
 
--- The results of the item searched: commodities by item id, other items by item key; their listings become its depth.
+-- The results of the item searched: commodities by item id, other items by item key; their listings become its depth,
+-- and with run.auctions an item's auctions too, { { price each, quantity, auctionID, buyout } }, in items[id].auctions.
 local function onDepth(event, arg)
   local id = run.wanted[run.done + 1]
   if not run.token or not id then return end
   local levels, Core, others = {}, ns.Core, run.mine or run.others
+  local itemID = type(id) == "table" and id.itemID or id
   if event == "COMMODITY_SEARCH_RESULTS_UPDATED" then
-    if arg ~= id then return end
-    for i = 1, C_AuctionHouse.GetNumCommoditySearchResults(id) do
-      local l = C_AuctionHouse.GetCommoditySearchResultInfo(id, i)
+    if arg ~= itemID then return end
+    for i = 1, C_AuctionHouse.GetNumCommoditySearchResults(itemID) do
+      local l = C_AuctionHouse.GetCommoditySearchResultInfo(itemID, i)
       if l then Core.depthAdd(levels, l.unitPrice, l.quantity - (others and l.numOwnerItems or 0)) end
     end
   else
-    if type(arg) ~= "table" or arg.itemID ~= id then return end
+    if type(arg) ~= "table" or arg.itemID ~= itemID then return end
+    local auctions = run.auctions and {}
     for i = 1, C_AuctionHouse.GetNumItemSearchResults(arg) do
       local l = C_AuctionHouse.GetItemSearchResultInfo(arg, i)
       if l and l.buyoutAmount and l.quantity and l.quantity > 0 and not (others and l.containsOwnerItem) then
-        Core.depthAdd(levels, math.floor(l.buyoutAmount / l.quantity), l.quantity)
+        local each = math.floor(l.buyoutAmount / l.quantity)
+        Core.depthAdd(levels, each, l.quantity)
+        if auctions then auctions[#auctions + 1] = { each, l.quantity, l.auctionID, l.buyoutAmount } end
       end
     end
+    if auctions then run.items[id].auctions = auctions end
   end
   run.answered[id] = true
   if #levels > 0 then run.items[id][3] = levels end   -- nothing read (a gear item's base key): the lowest stands
@@ -136,7 +144,7 @@ local function onResults()
     return nextBatch()
   end
   run.items, run.count = ns.Core.fold(all)
-  if C_AuctionHouse.HasFullBrowseResults() then local r = run; stop(); return r.onDone(r.items, r.count) end
+  if C_AuctionHouse.HasFullBrowseResults() then local r = run; stop(); return r.onDone(r.items, r.count, all) end
   run.onProgress(run.count)
   send(more)
 end
@@ -174,7 +182,7 @@ local function begin(handlers)
   end
 end
 
--- handlers: onProgress(count), onDone(items, count) once the whole house is read, onStop(reason) when it is not.
+-- handlers: onProgress(count), onDone(items, count, browse rows) once the whole house is read, onStop(reason) when it is not.
 function Scan.start(handlers)
   if run then return end
   begin(handlers)
@@ -193,11 +201,11 @@ end
 -- The price depth of ids, written into items (a scan's, in place: a search stopped midway keeps the depths read);
 -- others: the character's own listings left out (the flip's Sell must not undercut them);
 -- handlers: onProgress(0, searched, wanted), onDone(items, count, answered: { [id] = true } for the ids that got an
--- answer), onStop(reason).
-function Scan.depth(items, ids, handlers, others)
+-- answer), onStop(reason); auctions: an item's auctions kept too (onDepth).
+function Scan.depth(items, ids, handlers, others, auctions)
   if run then return end
   begin(handlers)
-  run.items, run.others, run.answered = items, others, {}
+  run.items, run.others, run.answered, run.auctions = items, others, {}, auctions
   run.token, run.wanted, run.done = nil, ids, 0
   nextDepth()
 end
