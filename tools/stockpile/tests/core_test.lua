@@ -90,6 +90,7 @@ eq(C.gaugePos(999999, 110000, 135000), 1, "gauge clamped high")
 local function row(t)
   t.held = t.held or 0
   t.bags = t.bags or 0
+  if t.current == nil then t.current = t.price end   -- false: nothing listed
   return C.row(t)
 end
 local r = row({ held = 23, price = 152000, paid = 168200, buyUnder = 160000, sellOver = 210000, target = 40 })
@@ -99,6 +100,10 @@ eq(r.cost, 17 * 152000, "buy cost")
 near(r.gain, 807500, "buy gain at sell over after the cut")
 eq(C.pct(r.band), "-5%", "buy band pct")
 eq(row({ held = 23, price = 160000, buyUnder = 160000, sellOver = 210000, target = 40 }).signal, "buy", "price at buy under")
+r = row({ held = 23, price = 40000, current = false, buyUnder = 50000, sellOver = 70000, target = 40 })
+eq(r.signal, "wait", "nothing listed, market value under buy under: no buy")
+eq(r.nearKind, "sell", "nothing listed: not almost a buy, only a sell of what is held")
+eq(r.worth, 23 * 40000 * 0.95, "nothing listed: still worth its market value")
 eq(row({ held = 40, price = 150000, buyUnder = 160000, sellOver = 210000, target = 40 }).signal, "wait", "at target")
 eq(row({ held = 41, price = 150000, buyUnder = 160000, sellOver = 210000, target = 40 }).signal, "wait", "over target")
 eq(row({ held = 1, price = 150000, buyUnder = 160000, sellOver = 210000 }).signal, "wait", "no target never buys")
@@ -944,9 +949,50 @@ eq(p .. tostring(under) .. tostring(stale), "7000falsefalse", "search failed, sc
 eq(select(3, C.postCheck(7000, false, nil, 901)), true, "search failed, scan over 15 min old: two clicks")
 eq(select(3, C.postCheck(7000, false, nil, nil)), true, "search failed, no scan of the item: two clicks")
 eq(C.freshLowest({ 6598, 12, {}, 1000 }, 1000 + 899), 6598, "a live lowest read under 15 min ago stands")
-eq(C.freshLowest({ 6598, 12, {}, 1000 }, 1000 + 900), nil, "15 min old: TSM's price again")
+eq(C.freshLowest({ 6598, 12, {}, 1000 }, 1000 + 900), nil, "15 min old: no longer live")
 eq(C.freshLowest({ 6598, 12 }, 1000), nil, "a scan's lowest is not a live one")
 eq(C.freshLowest(nil, 1000), nil, "no scan of the item")
+
+-- Price now's lowest buyout and its source: the faction house's scan while it is newer than TSM's data, else TSM's.
+do
+  local T, H = 1000000, 3600
+  -- what Deals reads of item 5 at T, TSM's lowest 27497: loaded is when the UI loaded, with TSM's data
+  local function lowest(scan, loaded)
+    local l, source = C.currentLowest(scan, 5, T, loaded, 27497)
+    return tostring(l) .. " " .. tostring(source)
+  end
+  local function scan(ago, it) return { time = T - ago, full = T - ago, count = 1, items = { [5] = it } } end
+  eq(lowest(scan(180, { 101650, 11 }), T - H), "101650 srcScan",
+    "regression: a scan 3 min ago wins over TSM's hour-old min buyout")
+  eq(lowest(nil, T - H), "27497 srcTsmMin", "no scan of this house: TSM's")
+  eq(lowest(scan(H / 2 - 1, { 101650, 11 }), T), "101650 srcScan", "scan under 30 min old, before the last /reload: kept")
+  eq(lowest(scan(H / 2, { 101650, 11 }), T), "27497 srcTsmMin", "scan 30 min old, before the last /reload: TSM's")
+  eq(lowest(scan(5 * H, { 101650, 11 }), T - 6 * H), "101650 srcScan",
+    "scan 5 h old made since TSM's data was loaded: still the newer one")
+  eq(lowest(scan(5 * H, { 101650, 11 }), T - 5 * H), "101650 srcScan", "scan made the second the UI loaded: the scan's")
+  eq(lowest(scan(180), T - H), "nil srcScan", "not listed in a fresh scan: no lowest, never TSM's stale one")
+  eq(lowest(scan(5 * H), T), "27497 srcTsmMin", "not listed in an old scan: TSM's")
+  eq(lowest(scan(5 * H, { 99000, 3, {}, T - 60 }), T), "99000 srcLive", "read live since an old scan: the live one")
+  eq(lowest(scan(5 * H, { 99000, 3, {}, T - H }), T), "27497 srcTsmMin", "read live an hour ago, before the /reload: TSM's")
+  eq(lowest(scan(5 * H, { 99000, 3, {}, T - H }), T - 2 * H), "99000 srcScan", "read live since the /reload: kept, no longer called live")
+  eq(lowest(scan(5 * H, { 99000, 3, {}, T - 3 * H }), T), "27497 srcTsmMin", "read live 3 h ago, before the /reload: TSM's")
+  eq(C.currentLowest(nil, 5, T, T), nil, "no scan nor TSM price: none")
+
+  -- A rescan searches the last scan's items only: what it did not search is judged on the whole scan.
+  local function rescan(full, gone) return { time = T - 60, full = full, gone = gone, count = 1, items = {} } end
+  eq(lowest(rescan(T - 3 * H), T - 300), "27497 srcTsmMin", "absent from an old whole scan, so not searched since: TSM's")
+  eq(lowest(rescan(T - 3 * H, { [5] = T - 60 }), T - 300), "nil srcScan", "found gone by the rescan: not listed")
+  eq(lowest(rescan(T - 3 * H, { [5] = T - 2 * H }), T - 300), "27497 srcTsmMin", "found gone before the /reload: TSM's")
+  eq(lowest(rescan(T - 900, { [5] = 0 }), T - H), "27497 srcTsmMin", "gear a rescan drops, maybe listed as variants: TSM's")
+  eq(lowest(rescan(T - 900), T - H), "nil srcScan", "absent from a fresh whole scan, then rescanned: not listed")
+  eq(lowest(rescan(nil), T - H), "27497 srcTsmMin", "a scan saved before whole scans were dated: TSM's")
+  local gear = function(id) return id == 7 end
+  local gone = C.rescanGone({ items = { [5] = { 1, 1 }, [6] = { 2, 1 }, [7] = { 3, 1 } }, gone = { [4] = 100, [5] = 100 } },
+    { [6] = { 2, 1 } }, 500, gear)
+  eq(gone[5] .. " " .. tostring(gone[6]) .. " " .. gone[7] .. " " .. gone[4], "500 nil 0 100",
+    "rescan: gone now, still listed, gear unknown, gone earlier kept")
+  eq(next(C.rescanGone({ items = {} }, {}, 500, gear)), nil, "first rescan of an empty scan: none gone")
+end
 -- Market indicator: the current price against the usual one, and the days to sell (qty + listed ahead) at sold per day.
 local function mk(cur, sold, rate, qty, ahead) return C.market(cur, 1000, sold, rate, qty, ahead) end
 eq(mk(1200, 10, 0.5, 5, 3).kind, "hot", "20% above, under a day: hot")

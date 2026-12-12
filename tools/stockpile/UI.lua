@@ -13,8 +13,9 @@ local BLACKWATER = "Blackwater"
 local db
 -- house: the open auction house's ("Horde", "Alliance" or "Blackwater"), nil when closed; scanned: items read so far.
 -- picks: the flips ticked for the next flip, by item id, for the session; histOpen: the History lines opened, by flip id.
+-- loaded: when the UI loaded, TSM's prices with it.
 local state = { tab = "deals", offset = 0, list = {}, sum = Core.summary({}), tsm = false, flip = Core.flips({}, {}, {}),
-  picks = {}, histOpen = {} }
+  picks = {}, histOpen = {}, loaded = time() }
 
 local function signed(value, text) return (value >= 0 and GREEN or RED) .. text .. "|r" end
 local function chat(msg) DEFAULT_CHAT_FRAME:AddMessage(msg) end
@@ -865,7 +866,7 @@ local function queryOwned() if state.house then C_AuctionHouse.QueryOwnedAuction
 
 local function houseName(house) return house == BLACKWATER and L.blackwater or house end
 
--- This realm's scans, by house: { time, count, items }.
+-- This realm's scans, by house: { time, count, items, full, gone } (full, gone: Core.currentLowest).
 local function scans()
   local realm = GetRealmName()
   db.scans[realm] = db.scans[realm] or {}
@@ -886,8 +887,8 @@ end
 -- What this realm and faction's characters bought and TSM does not count yet (Core.incoming).
 function ns.incoming() return Core.incoming(db.incoming, GetRealmName(), UnitFactionGroup("player")) end
 
--- The market indicator's current price is the faction house's last scan, else TSM's min buyout. Price now: the live
--- lowest a post's search read at the faction house in the last 15 minutes, else TSM's (r.live says which).
+-- Price now is the lowest buyout of the faction house's last scan or of TSM, the newer (Core.currentLowest), else TSM's
+-- market value (r.source says which); the market indicator's current price is that same lowest.
 local function compute()
   local tsm = Tsm.available()
   local incoming, me = ns.incoming(), UnitName("player")
@@ -898,14 +899,15 @@ local function compute()
     local d = tsm and Tsm.read(e.id) or { held = 0, bags = C_Item.GetItemCount(e.id), bank = 0 }
     if tsm then Core.incomingCount(d, incoming, me, e.id) end
     local it = home and home.items[e.id]
-    local live = tsm and Core.freshLowest(it, now) or nil
+    local lowest, source
+    if tsm then lowest, source = Core.currentLowest(home, e.id, now, state.loaded, d.lowest) end
     local usual, _, rate
     if tsm then usual, _, rate = saleStats(e.id) end
-    local r = Core.row({ held = d.held, posted = d.posted, bags = d.bags, bank = d.bank, price = live or d.price,
+    local r = Core.row({ held = d.held, posted = d.posted, bags = d.bags, bank = d.bank, price = lowest or d.market,
       paid = d.paid or e.paid, buyUnder = e.buyUnder, sellOver = e.sellOver, target = e.target, sold = d.sold, batch = e.batch,
-      listed = state.owned and (state.owned[e.id] or 0), current = it and it[1] or d.lowest, usual = usual, rate = rate,
-      ahead = it and Core.ahead(it[3], it[1]) or 0 })
-    r.entry, r.market, r.region, r.lowest, r.live, r.counts = e, d.market, d.region, d.lowest, live, d
+      listed = state.owned and (state.owned[e.id] or 0), current = lowest, usual = usual, rate = rate,
+      ahead = it and lowest and Core.ahead(it[3], lowest) or 0 })
+    r.entry, r.market, r.region, r.lowest, r.source, r.counts = e, d.market, d.region, lowest, source, d
     r.rate = rate
     list[#list + 1] = r
   end
@@ -1527,7 +1529,12 @@ local function scanHouse(ids, after)
       ns.render()
     end,
     onDone = function(items, n, rows)
-      scans()[house] = { time = time(), count = n, items = items }
+      local last = ids and scans()[house]
+      scans()[house] = { time = time(), count = n, items = items, full = last and last.full or not ids and time() or nil,
+        gone = last and Core.rescanGone(last, items, time(), function(id)
+          local class = select(6, C_Item.GetItemInfoInstant(id))
+          return class == Enum.ItemClass.Weapon or class == Enum.ItemClass.Armor
+        end) or nil }
       wipe(statsCache)
       chat(format(ids and L.rescanDone or L.scanDone, houseName(house), Core.thousands(n)))
       refresh()
@@ -2057,7 +2064,7 @@ local posting
 local function updatePost()
   local p = posting
   if not p then return end
-  local source = (p.fromLive or p.r.live) and L.srcLive or p.r.lowest and L.srcTsmMin or L.srcTsmMarket
+  local source = p.fromLive and L.srcLive or p.r.lowest and L[p.r.source] or L.srcTsmMarket
   postDlg.info:SetText(format(L.confirmQty, p.n, p.n) .. "\n" .. L.confirmDuration .. "\n"
     .. ns.avgLine(p.r) .. "\n" .. format(L.confirmSource, source, p.scanText))
   local unit = Core.parsePrice(postBox:GetText())
@@ -2096,7 +2103,7 @@ local function liveRead(p, levels)
     p.live, p.liveQty = levels[1][1], q
     if s then
       if not s.items[id] then s.count = s.count + 1 end
-      s.items[id] = { levels[1][1], q, levels, time() }   -- [4]: read live (Core.freshLowest)
+      s.items[id] = { levels[1][1], q, levels, time() }   -- [4]: read live (Core.currentLowest)
     end
   end
   refresh()
@@ -2388,12 +2395,12 @@ f:SetScript("OnSizeChanged", function()
 end)
 newGrip(f, W, H, saveLayout)
 
-local ageTicker   -- the scans' ages move on while the window is open: no event for that
+local ageTicker   -- the scans age while the window is open, and with them price now: no event for that
 f:SetScript("OnShow", function()
   wipe(statsCache)
   autoOpen:SetChecked(db.autoOpen)
   refresh()
-  ageTicker = C_Timer.NewTicker(60, ns.render)
+  ageTicker = C_Timer.NewTicker(60, refresh)
 end)
 f:SetScript("OnHide", function()
   closeEditor()

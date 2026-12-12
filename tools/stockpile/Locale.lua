@@ -134,6 +134,7 @@ ns.L = {
   confirmDuration = "Duration: 24 h",
   confirmSource = "Price from: %s; %s",
   srcTsmMin = "TSM min buyout", srcTsmMarket = "TSM market value", srcLive = "live search",
+  srcScan = "your faction's last auction house scan",
   confirmScan = "%s auction house %s",
   confirmNoScan = "not in the %s auction house's scan",
   confirmEach = "Price each",

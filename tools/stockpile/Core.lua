@@ -181,8 +181,9 @@ function Core.batchSize(saved, sold, held)
 end
 
 -- e: held (all characters, auctions included), posted (on the auction house), bags (this character), bank, price now,
--- paid each, buyUnder, sellOver, target, sold (per day), batch (saved), listed (this character's own auctions of the
--- item, nil while unknown).
+-- current (the lowest buyout listed, nil when none is: no buy, price is then the market value), paid
+-- each, buyUnder, sellOver, target, sold (per day), batch (saved), listed (this character's own auctions of the item, nil
+-- while unknown).
 -- signal: "none" (no price), "set" (no bands), "buy", "sell" or "wait".
 function Core.row(e)
   local r = { held = e.held, bags = e.bags, bank = e.bank, price = e.price, paid = e.paid,
@@ -210,14 +211,14 @@ function Core.row(e)
     r.band = (price - sell) / sell
     r.worthN = n * price * CUT
     if r.paid then r.gain = r.worthN - n * r.paid end
-  elseif price <= buy and r.target and held < r.target then
+  elseif e.current and price <= buy and r.target and held < r.target then
     r.signal, r.n = "buy", r.target - held
     r.band = (price - buy) / buy
     r.cost = r.n * price
     r.gain = r.n * (sell * CUT - price)
   else
     r.signal = "wait"
-    if r.target and held < r.target then r.near, r.nearKind = (price - buy) / buy, "buy" end
+    if e.current and r.target and held < r.target then r.near, r.nearKind = (price - buy) / buy, "buy" end
     if unposted > 0 and price < sell and (not r.near or (sell - price) / sell < r.near) then r.near, r.nearKind = (sell - price) / sell, "sell" end
   end
   return r
@@ -286,7 +287,7 @@ end
 
 -- Post confirmation -------------------------------------------------------------
 
--- A live lowest (a post's search) stands for price now this long; a scan older than this, with no live search, asks a
+-- A live lowest (a post's search) is called live this long; a scan older than this, with no live search, asks a
 -- second click before posting.
 local POST_FRESH = 15 * 60
 
@@ -479,6 +480,18 @@ function Core.rescanMerge(items, ids, rows)
   return n
 end
 
+-- The ids found no longer listed by rescans since the whole scan, { [id] = when }: those of last, the house's scan before
+-- this rescan, and the ones it listed that items, the rescan's, do not. Gear is 0, unknown: a rescan does not find what is
+-- listed only as variants.
+function Core.rescanGone(last, items, now, isGear)
+  local gone = {}
+  for id, at in pairs(last.gone or {}) do gone[id] = at end
+  for id in pairs(last.items) do
+    if not items[id] then gone[id] = isGear(id) and 0 or now end
+  end
+  return gone
+end
+
 -- The game answers no more than SEARCH_MAX item searches in SEARCH_WINDOW seconds (TradeSkillMaster keeps to it on this
 -- client too) and drops the others: the seconds to wait before one more, keeping some of them for a click. times: when
 -- each was sent, oldest first, those out of the window dropped here.
@@ -513,6 +526,20 @@ function Core.scanAge(seconds)
   elseif h < 24 then text = format(L.ageHour, h, m % 60)
   else text = format(L.ageDay, floor(h / 24)) end
   return text, seconds >= SCAN_OLD
+end
+
+-- An item's lowest buyout now and where it comes from (a key of ns.L): the faction house's scan, or a live search since,
+-- while it is newer than TSM's (tsmLowest): made since the UI loaded (loaded), when TSM's data loads too, or under
+-- SCAN_WINS ago, an estimate: TSM does not tell its data's age; else TSM's. nil when such a scan does not list the item:
+-- a whole one (scan.full, its time, kept by the rescans after it), or a rescan that searched it (scan.gone).
+local SCAN_WINS = 30 * 60
+function Core.currentLowest(scan, id, now, loaded, tsmLowest)
+  local it = scan and scan.items[id]
+  local at = it and (it[4] or scan.time) or scan and (scan.gone and scan.gone[id] or scan.full)
+  if at and (at >= loaded or now - at < SCAN_WINS) then
+    return it and it[1], Core.freshLowest(it, now) and "srcLive" or "srcScan"
+  end
+  return tsmLowest, "srcTsmMin"
 end
 
 function Core.perDay(n)
