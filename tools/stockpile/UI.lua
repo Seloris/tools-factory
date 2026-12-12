@@ -3,7 +3,7 @@ local L, Core, Tsm, Scan = ns.L, ns.Core, ns.Tsm, ns.Scan
 local format, floor, max, min = string.format, math.floor, math.max, math.min
 local money, pct = Core.money, Core.pct
 
-local W, H, ROW_H, ROWS, DEAL_H, DEALS = 1162, 600, 24, 15, 58, 5
+local W, H, ROW_H, ROWS, DEAL_H, DEALS = 1162, 600, 24, 15, 65, 5
 local DIM, ORANGE, GREEN, RED, GREY, GOLD = "|cffa8a8a8", "|cffffb400", "|cff3fe03f", "|cffff4a4a", "|cff808080", "|cffffd100"
 local DASH = GREY .. "—|r"
 local C_BUY, C_SELL, C_SET = { 0.25, 0.88, 0.25 }, { 1, 0.82, 0 }, { 1, 0.71, 0 }
@@ -196,16 +196,17 @@ local function newGauge(parent, w, h)
 end
 
 -- Stock meter: held against target.
-local function newMeter(parent)
+local function newMeter(parent, w)
+  w = w or 56
   local m = CreateFrame("Frame", nil, parent)
-  m:SetSize(56, 6)
+  m:SetSize(w, 6)
   fill(m, "BACKGROUND", 0.165, 0.165, 0.165):SetAllPoints()
   local bar = fill(m, "ARTWORK", 0.54, 0.71, 1)
   bar:SetPoint("TOPLEFT")
   bar:SetPoint("BOTTOMLEFT")
   m.place = function(ratio)
     bar:SetShown(ratio > 0)
-    bar:SetWidth(max(1, min(1, ratio) * 56))
+    bar:SetWidth(max(1, min(1, ratio) * w))
   end
   return m
 end
@@ -227,11 +228,10 @@ autoOpen:SetScript("OnClick", function(self) db.autoOpen = self:GetChecked() end
 local close = CreateFrame("Button", nil, f, "UIPanelCloseButton")
 close:SetPoint("TOPRIGHT", -4, -4)
 
-local tabs = {}
-local function newTab(key, label, anchor)
-  local b = CreateFrame("Button", nil, f)
-  b:SetSize(104, 26)
-  if anchor then b:SetPoint("RIGHT", anchor, "LEFT", -8, 0) else b:SetPoint("TOPRIGHT", -44, -6) end
+-- A tab or a sub-tab, and its look: chosen or not.
+function ns.ui.tabButton(parent, w, h)
+  local b = CreateFrame("Button", nil, parent)
+  b:SetSize(w, h)
   b.bg = b:CreateTexture(nil, "BACKGROUND")
   b.bg:SetAllPoints()
   b.line = fill(b, "ARTWORK", 1, 0.82, 0)
@@ -240,6 +240,18 @@ local function newTab(key, label, anchor)
   b.line:SetHeight(2)
   b.label = text(b, "GameFontHighlight", "CENTER")
   b.label:SetPoint("CENTER")
+  return b
+end
+function ns.ui.paintTab(b, on)
+  b.bg:SetColorTexture(1, 1, 1, on and 0.14 or 0.07)
+  b.line:SetShown(on)
+  b.label:SetTextColor(on and 1 or 0.66, on and 1 or 0.66, on and 1 or 0.66)
+end
+
+local tabs = {}
+local function newTab(key, label, anchor)
+  local b = ns.ui.tabButton(f, 104, 26)
+  if anchor then b:SetPoint("RIGHT", anchor, "LEFT", -8, 0) else b:SetPoint("TOPRIGHT", -44, -6) end
   b.label:SetText(label)
   b:SetScript("OnClick", function() state.tab, state.offset, db.tab = key, 0, key; ns.render() end)
   tabs[key] = b
@@ -387,8 +399,8 @@ emptyText:SetWidth(570)
 emptyText:SetWordWrap(true)
 emptyText:SetText(L.emptyText)
 
--- A table's profit header: a click cycles its order (ns.cycleSort), an arrow left of its label shows it. On Flip (field
--- given), a click orders by that field, biggest first.
+-- A table's sortable header: a click changes its order (ns.cycleSort), an arrow beside its label shows it. On Goods and Flip
+-- (field given), a click orders by that field.
 local sortHeads = {}
 local function sortHead(cell, key, field)
   local b = CreateFrame("Button", nil, cell:GetParent())
@@ -405,11 +417,20 @@ end
 local function paintSortHeads()
   for _, b in ipairs(sortHeads) do
     local dir = db.sort[b.key]
-    if b.field then dir = dir == b.field and "desc" or nil end
+    if b.key == "goods" then
+      dir = dir and dir.field == b.field and dir.dir or nil
+    elseif b.field then
+      dir = dir == b.field and "desc" or nil
+    end
     b.arrow:SetShown(dir ~= nil)
     b.arrow:SetTexCoord(0, 1, dir == "asc" and 1 or 0, dir == "asc" and 0 or 1)   -- flipped: points up
     b.arrow:ClearAllPoints()
-    b.arrow:SetPoint("RIGHT", b.cell, "RIGHT", -min(b.cell:GetStringWidth(), b.cell:GetWidth() - 13) - 1, 0)   -- inside the cell
+    local x = min(b.cell:GetStringWidth(), b.cell:GetWidth() - 13) + 1   -- inside the cell, at the label's open end
+    if b.cell:GetJustifyH() == "LEFT" then
+      b.arrow:SetPoint("LEFT", b.cell, "LEFT", x, 0)
+    else
+      b.arrow:SetPoint("RIGHT", b.cell, "RIGHT", -x, 0)
+    end
   end
 end
 
@@ -439,11 +460,13 @@ local function newDeal(col)
   d.mk = text(d, "GameFontHighlightSmall", "RIGHT")   -- the market indicator, left of the quantity
   d.mk:SetPoint("RIGHT", d.qty, "LEFT", -10, 0)
   d.gauge = newGauge(d, 110, 8)
-  d.gauge:SetPoint("TOPLEFT", 10, -27)
+  d.gauge:SetPoint("TOPLEFT", 10, -26)
   d.price = text(d, "GameFontHighlightSmall")
   d.price:SetPoint("LEFT", d.gauge, "RIGHT", 8, 0)
+  d.avg = text(d, "GameFontHighlightSmall")
+  d.avg:SetPoint("TOPLEFT", 10, -38)
   d.info = text(d, "GameFontHighlightSmall")
-  d.info:SetPoint("TOPLEFT", 10, -41)
+  d.info:SetPoint("TOPLEFT", 10, -51)
   d.meter = newMeter(d)
   d.meter:SetPoint("LEFT", d.info, "RIGHT", 6, 0)
   d.go = CreateFrame("Button", nil, d, "UIPanelButtonTemplate")
@@ -454,7 +477,7 @@ local function newDeal(col)
   d.go:SetScript("OnClick", function() ns.act(d.r) end)
   if kind == "sell" then   -- how many to post, beside Post
     d.qty:SetPoint("TOPRIGHT", -164, -7)
-    d.info:SetPoint("TOPRIGHT", -126, -41)   -- clear of the gain under Post
+    d.info:SetPoint("TOPRIGHT", -10, -51)
     d.box = CreateFrame("EditBox", nil, d, "InputBoxTemplate")
     d.box:SetSize(36, 18)
     d.box:SetPoint("RIGHT", d.go, "LEFT", -10, 0)
@@ -505,11 +528,11 @@ for i, kind in ipairs({ "buy", "sell" }) do
   columns[kind] = col
 end
 
--- Deals, at the faction auction house: the next batch to post, or why nothing is due; the columns move down under it.
+-- Deals, at the faction auction house: the next batch to post, or why nothing is due, right of the sub-tabs (ns.subs).
 local NEXT_H = 34
 local nextBar = CreateFrame("Frame", nil, f)
 nextBar:SetHeight(NEXT_H - 6)
-nextBar:SetPoint("TOPLEFT", content, "TOPLEFT")
+nextBar:SetPoint("TOPLEFT", content, "TOPLEFT", 394, 0)
 nextBar:SetPoint("TOPRIGHT", content, "TOPRIGHT")
 fill(nextBar, "BACKGROUND", C_SELL[1], C_SELL[2], C_SELL[3], 0.08):SetAllPoints()
 nextBar.go = CreateFrame("Button", nil, nextBar, "UIPanelButtonTemplate")
@@ -533,11 +556,12 @@ stripSkip:SetPoint("RIGHT", -10, 0)
 
 -- Goods tab: every tracked item -----------------------------------------------------
 
-local COLS = { { "item", 198, "LEFT" }, { "stock", 140 }, { "buy", 75 }, { "price", 80 }, { "sell", 75 },
-  { "gauge", 160, "CENTER" }, { "signal", 100, "CENTER" }, { "market", 70, "CENTER" }, { "paid", 80 },
-  { "profit", 96 }, { "act", 56, "CENTER" } }   -- profit: room for the sort arrow; act: the Sell button
+-- 1130 in all, the default window's lines; stock, profit: room for the sort arrow; act: the Sell button
+local COLS = { { "item", 166, "LEFT" }, { "stock", 110 }, { "buy", 75 }, { "price", 75 }, { "avg", 80 }, { "sold", 84 },
+  { "sell", 75 }, { "gauge", 96, "CENTER" }, { "signal", 80, "CENTER" }, { "market", 62, "CENTER" }, { "paid", 75 },
+  { "profit", 96 }, { "act", 56, "CENTER" } }
 local HEADERS = { item = L.colItem, stock = L.colStock, buy = GREEN .. L.colBuyUnder .. "|r", price = L.colPrice,
-  sell = GOLD .. L.colSellOver .. "|r", gauge = L.colGauge, signal = L.colSignal, market = L.colMarket, paid = L.colPaid,
+  avg = L.colAvgMarket, sold = L.colSold, sell = GOLD .. L.colSellOver .. "|r", gauge = L.colGauge, signal = L.colSignal, market = L.colMarket, paid = L.colPaid,
   profit = L.colProfit, act = "" }
 local function widthOf(cols)
   local total = 0
@@ -567,6 +591,11 @@ local function spanBelow(frame, anchor, y, height)
 end
 
 local goods = newTableFrame()
+goods:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -NEXT_H)   -- under the sub-tabs
+goods:SetPoint("TOPRIGHT", content, "TOPRIGHT", 0, -NEXT_H)
+goods.empty = text(goods, "GameFontDisable", "CENTER")
+goods.empty:SetPoint("TOP", 0, -44)
+goods.empty:SetText(L.subEmptyGoods)
 
 -- Lays the columns on a row-like frame from its right edge, each cell inset 6 px; the item name (the first column),
 -- after the bar and the icon, takes the width the window gains.
@@ -596,7 +625,9 @@ for key, label in pairs(HEADERS) do
   headerCells[key]:SetText(label:upper())
 end
 layout(header, headerCells, COLS)
-sortHead(headerCells.profit, "goods")
+sortHead(headerCells.item, "goods", "name")
+sortHead(headerCells.stock, "goods", "held")
+sortHead(headerCells.profit, "goods", "profit")
 
 local rows = {}
 local function newRow(i)
@@ -615,14 +646,14 @@ local function newRow(i)
   layout(row, row.cells, COLS)
   -- Stock: the count, then the meter at the right of the cell.
   row.cells.stock:SetFontObject(GameFontHighlightSmall)
-  row.cells.stock:SetWidth(140 - 12 - 62)
-  row.meter = newMeter(row)
-  row.meter:SetPoint("LEFT", row, "RIGHT", COLX.stock + 140 - 62, 0)
-  row.gauge = newGauge(row, 150, 10)
+  row.cells.stock:SetWidth(COLX.buy - COLX.stock - 12 - 30)
+  row.meter = newMeter(row, 24)
+  row.meter:SetPoint("LEFT", row, "RIGHT", COLX.buy - 30, 0)
+  row.gauge = newGauge(row, 86, 10)
   row.gauge:SetPoint("LEFT", row, "RIGHT", COLX.gauge + 5, 0)
   row.pill = fill(row, "BORDER", 1, 1, 1)
-  row.pill:SetSize(80, 18)
-  row.pill:SetPoint("LEFT", row, "RIGHT", COLX.signal + 10, 0)
+  row.pill:SetSize(70, 18)
+  row.pill:SetPoint("LEFT", row, "RIGHT", COLX.signal + 5, 0)
   row:SetScript("OnReceiveDrag", onDrop)
   row:SetScript("OnClick", function(self, button)
     if GetCursorInfo() then return onDrop() end
@@ -745,6 +776,84 @@ do   -- a block: the file is at Lua's 200 locals
   add:SetScript("OnClick", function() useTicked(ns.shop.add) end)
 end
 
+-- Above the Goods table and the Deals columns, on one row: the sub-tabs, one choice for both tabs, saved as db.kind; at its
+-- right, on Goods, the price resets, over every tracked item whatever the sub-tab.
+do
+  local bar = CreateFrame("Frame", nil, f)
+  ns.subs = bar
+  bar:SetHeight(NEXT_H - 6)
+  bar:SetPoint("TOPLEFT", content, "TOPLEFT")
+  bar:SetPoint("TOPRIGHT", content, "TOPRIGHT")
+  local kinds, resets = {}, {}
+  for i, key in ipairs({ "all", "equipment", "components" }) do
+    local b = ns.ui.tabButton(bar, 124, 24)
+    b:SetPoint("LEFT", (i - 1) * 130, 0)
+    b:SetScript("OnClick", function()
+      for _, d in ipairs(columns.sell.cards) do d.box:ClearFocus() end   -- the card may show another item
+      state.offset, db.kind = 0, key
+      ns.render()
+    end)
+    kinds[key] = b
+  end
+  for i, key in ipairs({ "resetAll", "resetUnheld" }) do
+    local b = CreateFrame("Button", nil, bar, "UIPanelButtonTemplate")
+    b:SetSize(156, 24)
+    b:SetPoint("RIGHT", -(i - 1) * 164, 0)
+    b:SetText(L[key])
+    b:SetMotionScriptsWhileDisabled(true)
+    b:SetScript("OnEnter", rescanButton:GetScript("OnEnter"))
+    b:SetScript("OnLeave", GameTooltip_Hide)
+    b:SetScript("OnClick", function() ns.askReset(key == "resetUnheld") end)
+    resets[key] = b
+  end
+
+  -- sub: the tab's rows by sub-tab (Core.byKind), nil to hide the row.
+  function ns.fillSubs(sub)
+    bar:SetShown(sub ~= nil)
+    if not sub then return end
+    for key, b in pairs(kinds) do
+      b.label:SetText(format(L.subTab, L["kind_" .. key], #sub[key]))
+      ns.ui.paintTab(b, key == db.kind)
+    end
+    for key, b in pairs(resets) do
+      b:SetShown(state.tab == "goods")
+      local any = #Core.resetPlan(state.list, key == "resetUnheld").list > 0
+      b:SetEnabled(any)
+      b.tip = (not state.tsm and L.resetNoTsm) or L[key .. (any and "Tip" or "None")]
+    end
+  end
+
+  -- A row's sub-tab (Core.itemKind), read at each render: nil until the game has loaded the item, asked for here.
+  function ns.kindOf(r)
+    local name, _, quality, _, _, _, _, _, slot, _, _, _, _, bind = C_Item.GetItemInfo(r.entry.id)
+    if not name then C_Item.RequestLoadItemDataByID(r.entry.id) end
+    return Core.itemKind(quality, slot, bind)
+  end
+
+  -- The Deals tab's sub-tab: its deals, { buy, sell }, each in its column's order, its « Almost there », and the deals of
+  -- every sub-tab, for ns.fillSubs.
+  function ns.pickDeals()
+    local all, by = {}, { buy = {}, sell = {} }
+    for _, r in ipairs(state.list) do
+      if by[r.signal] then all[#all + 1] = r end
+    end
+    local sub = Core.byKind(all, ns.kindOf)
+    for _, r in ipairs(sub[db.kind]) do table.insert(by[r.signal], r) end
+    for kind, list in pairs(by) do by[kind] = Core.sortBy(list, "gain", db.sort[kind]) end
+    return by, Core.summary(Core.byKind(state.list, ns.kindOf)[db.kind]).near, sub
+  end
+
+  -- An item's average market price, region sold per day and sale rate, on one line.
+  function ns.avgLine(r)
+    local avg = Core.average(r.market, r.region)
+    return format(L.avgLine, avg and money(avg) or DASH, Core.sales(r.sold, r.rate))
+  end
+
+  -- The mark before a locked item's name: the game's padlock where this client has it.
+  local art = "bankslot-icon-lock-c60"
+  ns.lockMark = C_Texture.GetAtlasInfo(art) and "|A:" .. art .. ":16:16|a " or ORANGE .. L.lockMark .. "|r "
+end
+
 -- Data -----------------------------------------------------------------------
 
 local isCommodity   -- set with the actions: true when the item posts as a quantity, nil while unknown
@@ -774,15 +883,20 @@ local function saleStats(id)
   return s[1], s[2], s[3]
 end
 
+-- What this realm and faction's characters bought and TSM does not count yet (Core.incoming).
+function ns.incoming() return Core.incoming(db.incoming, GetRealmName(), UnitFactionGroup("player")) end
+
 -- The market indicator's current price is the faction house's last scan, else TSM's min buyout. Price now: the live
 -- lowest a post's search read at the faction house in the last 15 minutes, else TSM's (r.live says which).
 local function compute()
   local tsm = Tsm.available()
+  local incoming, me = ns.incoming(), UnitName("player")
   local home, now = scans()[UnitFactionGroup("player")], time()
   local list = {}
   state.owned = state.read and Core.listedNow(state.read, state.pending, GetTime())
   for _, e in ipairs(db.items) do
     local d = tsm and Tsm.read(e.id) or { held = 0, bags = C_Item.GetItemCount(e.id), bank = 0 }
+    if tsm then Core.incomingCount(d, incoming, me, e.id) end
     local it = home and home.items[e.id]
     local live = tsm and Core.freshLowest(it, now) or nil
     local usual, _, rate
@@ -792,6 +906,7 @@ local function compute()
       listed = state.owned and (state.owned[e.id] or 0), current = it and it[1] or d.lowest, usual = usual, rate = rate,
       ahead = it and Core.ahead(it[3], it[1]) or 0 })
     r.entry, r.market, r.region, r.lowest, r.live, r.counts = e, d.market, d.region, d.lowest, live, d
+    r.rate = rate
     list[#list + 1] = r
   end
   state.list, state.sum, state.tsm = Core.sortGoods(list), Core.summary(list), tsm
@@ -806,20 +921,13 @@ local function computeFlips()
   state.flipReady = ready and true or false
 end
 
-local function deals(kind)
-  local out = {}
-  for _, r in ipairs(state.list) do
-    if r.signal == kind then out[#out + 1] = r end
-  end
-  return out
-end
-
 local function fillDeal(d, r)
   d.r = r
   d.icon:SetTexture(C_Item.GetItemIconByID(r.entry.id))
   d.name:SetText(itemLabel(r.entry.id))
   d.gauge.place(r.gauge)
   d.mk:SetText(marketWord(r.indicator))
+  d.avg:SetText(ns.avgLine(r))
   local band = GREEN .. pct(r.band) .. "|r"
   if r.signal == "buy" then
     d.qty:SetText(format(L.sigBuy, r.n))
@@ -875,7 +983,7 @@ local function fillRow(row, r)
   local tsm, c = state.tsm, row.cells
   row.r = r
   row.icon:SetTexture(C_Item.GetItemIconByID(r.entry.id))
-  c.item:SetText(itemLabel(r.entry.id))
+  c.item:SetText((r.entry.locked and ns.lockMark or "") .. itemLabel(r.entry.id))
   local target = r.target and format("%d", r.target) or DIM .. "—|r"
   c.stock:SetText((tsm and format("%d", r.held) or DASH) .. " / " .. target)
   local metered = tsm and r.target and r.target > 0
@@ -884,6 +992,9 @@ local function fillRow(row, r)
   c.buy:SetText(r.buyUnder and money(r.buyUnder) or DASH)
   c.sell:SetText(r.sellOver and money(r.sellOver) or DASH)
   c.price:SetText(r.price and money(r.price) or DASH)
+  local avg = Core.average(r.market, r.region)
+  c.avg:SetText(avg and money(avg) or DASH)
+  c.sold:SetText((r.sold or r.rate) and Core.sales(r.sold, r.rate) or DASH)
   row.gauge:SetShown(r.gauge ~= nil)
   if r.gauge then row.gauge.place(r.gauge) end
   c.gauge:SetText((r.gauge and "") or (r.signal == "set" and GREY .. L.noBands .. "|r") or DASH)
@@ -1074,12 +1185,13 @@ local function emptyPanel(onFlip, tsm, n)
   return true
 end
 
--- Goods and Flip: the list from the scroll offset on rowsShown lines.
-local function fillTable(list, slots, newSlot, fillOne)
-  state.offset = max(0, min(state.offset, #list - rowsShown))
-  for i = #slots + 1, rowsShown do slots[i] = newSlot(i) end
+-- Goods and Flip: the list from the scroll offset on shown lines (rowsShown unless given).
+local function fillTable(list, slots, newSlot, fillOne, shown)
+  shown = shown or rowsShown
+  state.offset = max(0, min(state.offset, #list - shown))
+  for i = #slots + 1, shown do slots[i] = newSlot(i) end
   for i, row in ipairs(slots) do
-    local e = i <= rowsShown and list[i + state.offset] or nil
+    local e = i <= shown and list[i + state.offset] or nil
     row:SetShown(e ~= nil)
     if e then fillOne(row, e) end
   end
@@ -1211,7 +1323,7 @@ do
     checkButton:SetShown(not whole)
     local vTitle, vText = ns.vendor.fill(vendor)
     if not whole then return false end
-    for _, part in ipairs({ warn, nextBar, columns.buy, columns.sell, strip, goods, flips, tsmButton, listButton,
+    for _, part in ipairs({ warn, ns.subs, nextBar, columns.buy, columns.sell, strip, goods, flips, tsmButton, listButton,
       rescanButton }) do part:Hide() end
     content:ClearAllPoints()
     content:SetPoint("TOPLEFT", 16, -118)
@@ -1246,9 +1358,15 @@ do
   end
 end
 
--- Goods and Deals cycle their order; Flip orders by the field clicked, biggest first.
+-- Goods cycles the order of the field clicked, Deals that of the gain; Flip orders by the field clicked, biggest first.
 function ns.cycleSort(key, field)
-  if field then db.sort[key] = field else db.sort[key] = Core.nextSort(db.sort[key]) end
+  if key == "goods" then
+    db.sort.goods = Core.goodsSort(db.sort.goods, field)
+  elseif field then
+    db.sort[key] = field
+  else
+    db.sort[key] = Core.nextSort(db.sort[key])
+  end
   ns.render()
 end
 
@@ -1278,12 +1396,8 @@ function ns.render()
   local tsm, list, t, onDeals = state.tsm, state.list, state.sum, state.tab == "deals"
   local onFlip, flip = state.tab == "flip", state.flip
   local n = #list
-  for key, b in pairs(tabs) do
-    local on = key == state.tab
-    b.bg:SetColorTexture(1, 1, 1, on and 0.14 or 0.07)
-    b.line:SetShown(on)
-    b.label:SetTextColor(on and 1 or 0.66, on and 1 or 0.66, on and 1 or 0.66)
-  end
+  for key, b in pairs(tabs) do ns.ui.paintTab(b, key == state.tab) end
+  ns.paintReset()
   local count = t.buys + t.sells
   badge:SetShown(tsm and count > 0)
   badge.text:SetText(format("%d", count))
@@ -1299,20 +1413,24 @@ function ns.render()
   empty:SetShown(emptyPanel(onFlip, tsm, n))
 
   paintSortHeads()
-  local buys, sells = Core.sortBy(deals("buy"), "gain", db.sort.buy), Core.sortBy(deals("sell"), "gain", db.sort.sell)
   local showDeals = onDeals and n > 0
-  if onDeals then state.offset = max(0, min(state.offset, max(#buys, #sells) - dealsShown)) end
   local barShown = showDeals and tsm and state.house == UnitFactionGroup("player")
   nextBar:SetShown(barShown)
-  if barShown then fillNext(sells) end
-  for i, kind in ipairs({ "buy", "sell" }) do
-    local col = columns[kind]
-    col:ClearAllPoints()
-    col:SetPoint("TOPLEFT", content, "TOPLEFT", (i - 1) * (COL_W + 14), barShown and -NEXT_H or 0)
-    col:SetShown(showDeals)
-    col.empty:SetShown(#(kind == "buy" and buys or sells) == 0)
-    col.empty:SetText((not tsm and L.noPrices) or (kind == "buy" and L.noBuyText) or L.noSellText)
-    fillColumn(col, kind == "buy" and buys or sells)
+  for _, col in pairs(columns) do col:SetShown(showDeals) end
+  local by, near, sub
+  if showDeals then
+    by, near, sub = ns.pickDeals()
+    state.offset = max(0, min(state.offset, max(#by.buy, #by.sell) - dealsShown))
+    if barShown then fillNext(by.sell) end
+    for i, kind in ipairs({ "buy", "sell" }) do
+      local col = columns[kind]
+      col:ClearAllPoints()
+      col:SetPoint("TOPLEFT", content, "TOPLEFT", (i - 1) * (COL_W + 14), -NEXT_H)   -- under the sub-tabs
+      col.empty:SetShown(#by[kind] == 0)
+      col.empty:SetText((not tsm and L.noPrices) or (db.kind ~= "all" and L.subEmptyDeals)
+        or (kind == "buy" and L.noBuyText) or L.noSellText)
+      fillColumn(col, by[kind])
+    end
   end
   if onFlip then
     strip:SetShown(state.flipReady)
@@ -1323,13 +1441,21 @@ function ns.render()
       or L.sumNone)
     stripSkip:SetText(skipText(flip))
   else
-    strip:SetShown(showDeals and tsm and #t.near > 0)
-    stripText:SetText(nearText(t.near))
+    strip:SetShown(showDeals and tsm and #near > 0)
+    if near then stripText:SetText(nearText(near)) end
     stripSkip:SetText("")
   end
 
-  goods:SetShown(state.tab == "goods" and n > 0)
-  if state.tab == "goods" then fillTable(Core.sortBy(list, "profit", db.sort.goods), rows, newRow, fillRow) end
+  local onGoods = state.tab == "goods" and n > 0
+  if onGoods then sub = Core.byKind(list, ns.kindOf) end
+  goods:SetShown(onGoods)
+  ns.fillSubs(sub)
+  if onGoods then
+    local kept = sub[db.kind]
+    goods.empty:SetShown(#kept == 0)
+    kept = Core.sortGoodsBy(kept, db.sort.goods, function(r) return (C_Item.GetItemInfo(r.entry.id)) end)
+    fillTable(kept, rows, newRow, fillRow, tsm and rowsShown or rowsShown - 1)   -- one line less under the TSM banner
+  end
 
   flips:SetShown(onFlip and #flip.list > 0)
   if onFlip then
@@ -1378,6 +1504,8 @@ local function refresh()
   computeFlips()
   ns.render()
 end
+
+ns.refresh = refresh   -- for Shopping.lua: a purchase changes what is held
 
 function ns.rulesChanged()
   computeFlips()
@@ -1560,7 +1688,7 @@ local function search(itemID)
   local name = C_Item.GetItemInfo(itemID)
   local bar = AuctionHouseFrame.SearchBar
   -- TSM's own auction window keeps Blizzard's shown but shrunk: the search runs there, out of sight.
-  if TSM_API and select(2, pcall(TSM_API.IsUIVisible, "AUCTION")) == true then return chat(L.useDefaultAH) end
+  if Tsm.auctionShown() then return chat(L.useDefaultAH) end
   if name and bar and bar.SetSearchText then
     bar:SetSearchText(name)
     bar:StartSearch()
@@ -1777,7 +1905,7 @@ fill(veil, "BACKGROUND", 0, 0, 0, 0.6):SetAllPoints()
 veil:Hide()
 
 local dlg = CreateFrame("Frame", nil, veil, "BackdropTemplate")
-dlg:SetSize(500, 318)
+dlg:SetSize(500, 362)
 dlg:SetPoint("TOP", 0, -56)
 dlg:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8x8", edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = 1 })
 dlg:SetBackdropColor(0.04, 0.04, 0.047, 0.97)
@@ -1804,8 +1932,11 @@ for i, label in ipairs({ L.marketValue, L.regionAvg, L.lowest }) do
   refs[i] = box
 end
 
+dlg.avg = text(dlg, "GameFontHighlightSmall")
+dlg.avg:SetPoint("TOPLEFT", 16, -83)
+
 local dlgGauge = newGauge(dlg, 468, 14)
-dlgGauge:SetPoint("TOPLEFT", 16, -88)
+dlgGauge:SetPoint("TOPLEFT", 16, -106)
 for _, item in ipairs({ { L.buyZone, "LEFT", C_BUY }, { L.gaugeLegend, "" }, { L.sellZone, "RIGHT", C_SELL } }) do
   local fs = text(dlg, "GameFontDisableSmall", item[2] == "" and "CENTER" or item[2])
   fs:SetPoint("TOP" .. item[2], dlgGauge, "BOTTOM" .. item[2], 0, -3)
@@ -1815,7 +1946,7 @@ end
 
 local fields = {}
 for i, item in ipairs({ { "buy", L.fldBuy, C_BUY }, { "sell", L.fldSell, C_SELL }, { "target", L.fldTarget } }) do
-  local y = -126 - (i - 1) * 28
+  local y = -144 - (i - 1) * 28
   local k = text(dlg, "GameFontHighlight")
   k:SetPoint("TOPLEFT", 16, y - 4)
   k:SetText(item[2])
@@ -1833,9 +1964,16 @@ for i, item in ipairs({ { "buy", L.fldBuy, C_BUY }, { "sell", L.fldSell, C_SELL 
   fields[i] = box
 end
 
+dlg.lock = CreateFrame("CheckButton", nil, dlg, "UICheckButtonTemplate")
+dlg.lock:SetSize(22, 22)
+dlg.lock:SetPoint("TOPLEFT", 13, -229)
+dlg.lockLabel = text(dlg, "GameFontHighlight")
+dlg.lockLabel:SetPoint("LEFT", dlg.lock, "RIGHT", 2, 0)
+dlg.lockLabel:SetText(L.lock)
+
 local marginBox = CreateFrame("Frame", nil, dlg)
 marginBox:SetSize(468, 40)
-marginBox:SetPoint("TOPLEFT", 16, -214)
+marginBox:SetPoint("TOPLEFT", 16, -258)
 local marginBg = marginBox:CreateTexture(nil, "BACKGROUND")
 marginBg:SetAllPoints()
 local marginEdge = marginBox:CreateTexture(nil, "ARTWORK")
@@ -1866,7 +2004,7 @@ copyDlg:SetPoint("TOP", 0, -56)
 
 -- Post confirmation: what will be posted, the live lowest searched at once, the price editable; posts only on Post.
 local postDlg = CreateFrame("Frame", nil, veil, "BackdropTemplate")
-postDlg:SetSize(460, 236)
+postDlg:SetSize(460, 252)
 postDlg:SetPoint("TOP", 0, -56)
 postDlg:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8x8", edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = 1 })
 postDlg:SetBackdropColor(0.04, 0.04, 0.047, 0.97)
@@ -1880,13 +2018,13 @@ postDlg.name = text(postDlg, "GameFontHighlightLarge")
 postDlg.name:SetPoint("LEFT", postDlg.icon, "RIGHT", 6, 0)
 postDlg.close = CreateFrame("Button", nil, postDlg, "UIPanelCloseButton")
 postDlg.close:SetPoint("TOPRIGHT", -4, -4)
-postDlg.info = text(postDlg, "GameFontHighlight")   -- quantity, duration, where the price comes from
+postDlg.info = text(postDlg, "GameFontHighlight")   -- quantity, duration, average price and sales, where the price comes from
 postDlg.info:SetPoint("TOPLEFT", 16, -44)
 postDlg.info:SetWidth(428)
 postDlg.info:SetWordWrap(true)
 postDlg.info:SetSpacing(4)
 postDlg.eachLabel = text(postDlg, "GameFontHighlight")
-postDlg.eachLabel:SetPoint("TOPLEFT", 16, -112)
+postDlg.eachLabel:SetPoint("TOPLEFT", 16, -128)
 postDlg.eachLabel:SetText(L.confirmEach)
 local postBox = CreateFrame("EditBox", nil, postDlg, "InputBoxTemplate")
 postBox:SetSize(110, 20)
@@ -1896,10 +2034,10 @@ postBox:SetJustifyH("RIGHT")
 postDlg.total = text(postDlg, "GameFontHighlight")
 postDlg.total:SetPoint("LEFT", postBox, "RIGHT", 12, 0)
 postDlg.live = text(postDlg, "GameFontHighlight")
-postDlg.live:SetPoint("TOPLEFT", 16, -140)
+postDlg.live:SetPoint("TOPLEFT", 16, -156)
 postDlg.live:SetWidth(428)
 postDlg.warn = text(postDlg, "GameFontHighlight")
-postDlg.warn:SetPoint("TOPLEFT", 16, -160)
+postDlg.warn:SetPoint("TOPLEFT", 16, -176)
 postDlg.warn:SetWidth(428)
 postDlg.warn:SetWordWrap(true)
 postDlg.go = CreateFrame("Button", nil, postDlg, "UIPanelButtonTemplate")
@@ -1918,7 +2056,7 @@ local function updatePost()
   if not p then return end
   local source = (p.fromLive or p.r.live) and L.srcLive or p.r.lowest and L.srcTsmMin or L.srcTsmMarket
   postDlg.info:SetText(format(L.confirmQty, p.n, p.n) .. "\n" .. L.confirmDuration .. "\n"
-    .. format(L.confirmSource, source, p.scanText))
+    .. ns.avgLine(p.r) .. "\n" .. format(L.confirmSource, source, p.scanText))
   local unit = Core.parsePrice(postBox:GetText())
   unit = unit and unit > 0 and unit   -- posted as typed
   postDlg.total:SetText(unit and format(L.confirmTotal, money(unit * p.n), money(unit))
@@ -2040,7 +2178,64 @@ local function closeEditor()
   postBox:ClearFocus()
   editing, posting = nil, nil   -- a post's search still running writes its scan, but opens nothing
   postDlg:Hide()
+  ns.resetDlg:Hide()
   veil:Hide()
+end
+
+-- A price reset's confirmation (ns.askReset): what it covers, how many items change and how many locked ones are kept, as
+-- the click will find them (painted at each render). Cancel, the close button and Escape (which closes the window, whose
+-- OnHide closes the dialog) change nothing.
+do
+  local d = CreateFrame("Frame", nil, veil, "BackdropTemplate")
+  ns.resetDlg = d
+  d:SetSize(460, 206)
+  d:SetPoint("TOP", 0, -56)
+  d:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8x8", edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = 1 })
+  d:SetBackdropColor(0.04, 0.04, 0.047, 0.97)
+  d:SetBackdropBorderColor(0.35, 0.29, 0.125, 1)
+  d:EnableMouse(true)
+  d:Hide()
+  local head = text(d, "GameFontHighlightLarge")
+  head:SetPoint("TOPLEFT", 16, -14)
+  local body = text(d, "GameFontHighlight")
+  body:SetPoint("TOPLEFT", 16, -44)
+  body:SetWidth(428)
+  body:SetWordWrap(true)
+  body:SetSpacing(4)
+  local x = CreateFrame("Button", nil, d, "UIPanelCloseButton")
+  x:SetPoint("TOPRIGHT", -4, -4)
+  x:SetScript("OnClick", closeEditor)
+  local go = CreateFrame("Button", nil, d, "UIPanelButtonTemplate")
+  go:SetSize(110, 24)
+  go:SetPoint("BOTTOMRIGHT", -16, 14)
+  go:SetText(L.reset)
+  local cancel = CreateFrame("Button", nil, d, "UIPanelButtonTemplate")
+  cancel:SetSize(110, 24)
+  cancel:SetPoint("RIGHT", go, "LEFT", -8, 0)
+  cancel:SetText(L.cancel)
+  cancel:SetScript("OnClick", closeEditor)
+
+  function ns.paintReset()
+    if not d:IsShown() then return end
+    local plan = Core.resetPlan(state.list, d.unheld)
+    body:SetText(format(L.resetAsk, d.unheld and L.resetUnheldTip or L.resetAllTip, #plan.list, plan.locked))
+    go:SetEnabled(#plan.list > 0)
+  end
+  function ns.askReset(unheld)
+    d.unheld = unheld
+    head:SetText(unheld and L.resetUnheld or L.resetAll)
+    dlg:Hide()
+    copyDlg:Hide()
+    d:Show()
+    veil:Show()
+    refresh()   -- what TSM suggests now; paints the dialog
+  end
+  go:SetScript("OnClick", function()
+    local n = Core.resetApply(Core.resetPlan(state.list, d.unheld))
+    closeEditor()
+    chat(format(L.resetDone, n))
+    refresh()
+  end)
 end
 
 local function confirmPost()
@@ -2069,6 +2264,7 @@ local function saveEditor()
   local buy, sell, target = readFields()
   if not editing or Core.bandError(buy, sell, target) then return end
   editing.entry.buyUnder, editing.entry.sellOver, editing.entry.target = buy, sell, target
+  editing.entry.locked = dlg.lock:GetChecked() or nil
   closeEditor()
   refresh()
 end
@@ -2089,6 +2285,8 @@ local function openEditor(r)
   for i, value in ipairs({ r.market or false, r.region or false, r.lowest or false }) do
     refs[i].value:SetText(value and money(value) or DASH)
   end
+  dlg.avg:SetText(ns.avgLine(r))
+  dlg.lock:SetChecked(e.locked == true)
   fields.buy:SetText(e.buyUnder and Core.moneyText(e.buyUnder) or "")
   fields.sell:SetText(e.sellOver and Core.moneyText(e.sellOver) or "")
   if not (e.buyUnder and e.sellOver) then suggestBands() end
@@ -2134,8 +2332,8 @@ local function untrack(r)
   refresh()
 end
 
--- Right-click: a menu with Sell (disabled with none in the bags) and Stop tracking; without the client's context menu,
--- stops tracking at once as before.
+-- Right-click: a menu with Sell (disabled with none in the bags), Lock or Unlock prices, and Stop tracking; without the
+-- client's context menu, stops tracking at once as before.
 function ns.clickRow(r, button, owner)
   if not r then return end
   if button ~= "RightButton" then return openEditor(r) end
@@ -2147,6 +2345,10 @@ function ns.clickRow(r, button, owner)
       sell:SetEnabled(false)
       sell:SetTooltip(function(tip) sellLines(r, tip) end)   -- the menu passes its own tooltip
     end
+    root:CreateButton(r.entry.locked and L.unlock or L.lock, function()
+      r.entry.locked = not r.entry.locked or nil
+      ns.render()
+    end)
     root:CreateButton(L.untrack, function() untrack(r) end)
   end)
 end
@@ -2237,11 +2439,15 @@ events:SetScript("OnEvent", function(_, event, arg)
     db = StockpileDB
     db.items = db.items or {}
     db.scans = db.scans or {}
+    db.incoming = db.incoming or {}
     db.flipRules = db.flipRules or { sold = 1, pct = 10, gold = 10000 }
     db.flipRules.undercut = nil   -- the former Undercut rule: every undercut is 1 copper now
     db.folded = nil   -- the former categories' fold state
-    -- profit column order ("desc", "asc", nil: default) of goods, buy and sell; Flip's field, "each" or "total"
+    -- goods: { field, dir } (Core.goodsSort), nil: default; buy and sell: their gain's order, "desc", "asc" or nil: default;
+    -- Flip's field, "each" or "total"
     db.sort = db.sort or {}
+    db.sort.goods = Core.savedSort(db.sort.goods)
+    db.kind = db.kind or "all"   -- the sub-tab of Goods and Deals
     if db.sort.flip ~= "total" then db.sort.flip = "each" end
     if db.autoOpen == nil then db.autoOpen = true end
     state.tab = db.tab or "deals"   -- the tab last opened

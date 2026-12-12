@@ -49,13 +49,31 @@ ns.L = {
   gainAt = "%s at %s",
   gainOn = "%s on %d",
   almost = "|cffa8a8a8Almost there:|r ",
+  avgLine = "|cffa8a8a8Avg market|r %s|cffa8a8a8  · Sold / day|r %s",
   nearBuy = "%s %d%% above your buy price",
   nearSell = "%s %d%% under your sell price",
 
   colItem = "Item", colStock = "Stock / target", colBuyUnder = "Buy under", colPrice = "Price now",
-  colSellOver = "Sell over", colGauge = "Where the price is", colSignal = "Signal", colPaid = "Paid each",
-  colProfit = "Profit if sold",
+  colSellOver = "Sell over", colGauge = "Price gauge", colSignal = "Signal", colPaid = "Paid each",
+  colProfit = "Profit if sold", colAvgMarket = "Avg market",
   noBands = "no prices set",
+
+  kind_all = "All", kind_equipment = "Equipment", kind_components = "Components", subTab = "%s (%d)",
+  subEmptyGoods = "No item in this sub-tab.", subEmptyDeals = "No deal in this sub-tab.",
+  resetUnheld = "Reset unheld prices",
+  resetUnheldTip = "Sets Buy under and Sell over of the tracked items held nowhere back to what TSM suggests now.",
+  resetUnheldNone = "Nothing to reset: no tracked item held nowhere, or each is locked, already at TSM's suggestion, or "
+    .. "without one that pays.",
+  resetAll = "Reset all prices",
+  resetAllTip = "Sets Buy under and Sell over of every tracked item back to what TSM suggests now.",
+  resetAllNone = "Nothing to reset: each tracked item is locked, already at TSM's suggestion, or without one that pays.",
+  resetNoTsm = "TSM is needed to suggest prices.",
+  resetAsk = "%s It covers both sub-tabs, Equipment and Components. Targets and batch sizes stay.\n\n"
+    .. "Items to change: %d\nLocked items, prices kept: %d",
+  reset = "Reset",
+  resetDone = "Stockpile: %d prices reset.",
+  lock = "Lock prices", unlock = "Unlock prices",
+  lockMark = "[locked]",   -- before the item's name, when the client has no padlock art
 
   sigBuy = "Buy %d",
   sigSell = "Sell %d",
@@ -68,8 +86,8 @@ ns.L = {
   hintDeals = "Buy searches the item on the auction house. Post lists one batch from your bags, its size typed beside it, once you confirm its price.\n"
     .. "Point at a card for the detail.",
   hintGoods = "Click a line to set its buy price, sell price and target. Shift-click an item link or drag an item in to "
-    .. "track it.\nSell posts what your bags hold; right-click a line to sell it or stop tracking it. Point at a line for "
-    .. "the detail.",
+    .. "track it.\nSell posts what your bags hold; right-click a line to sell it, lock its prices or stop tracking it. "
+    .. "Point at a line for the detail.",
   hintFirst = "Shift-click an item link or drag an item in to track it.",
   hintNoTsm = "Click a line to set its buy price, sell price and target.",
   checkPrices = "Check prices",

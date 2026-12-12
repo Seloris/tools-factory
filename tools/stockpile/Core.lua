@@ -85,10 +85,38 @@ function Core.margin(buy, sell)
   return each, each / buy
 end
 
+-- The average market price: TSM's market value, else its region average.
+function Core.average(market, region) return market or region end
+
 function Core.suggest(market, region)
-  local base = market or region
+  local base = Core.average(market, region)
   if not base then return nil end
   return floor(base * SUGGEST_BUY + 0.5), floor(base * SUGGEST_SELL + 0.5)
+end
+
+-- A price reset over rows (those held nowhere only, with unheld): { list = { { entry, buy, sell } } to change, locked = the
+-- locked items of those rows, kept }. An item without a suggestion, whose suggestion would not pay after the cut, or
+-- already at it is in neither; a missing target stays missing.
+function Core.resetPlan(rows, unheld)
+  local plan = { list = {}, locked = 0 }
+  for _, r in ipairs(rows) do
+    local e = r.entry
+    if not unheld or r.held == 0 then
+      local buy, sell = Core.suggest(r.market, r.region)
+      if e.locked then
+        plan.locked = plan.locked + 1
+      elseif not Core.bandError(buy, sell, 0) and (e.buyUnder ~= buy or e.sellOver ~= sell) then
+        plan.list[#plan.list + 1] = { entry = e, buy = buy, sell = sell }
+      end
+    end
+  end
+  return plan
+end
+
+-- Returns how many items changed.
+function Core.resetApply(plan)
+  for _, c in ipairs(plan.list) do c.entry.buyUnder, c.entry.sellOver = c.buy, c.sell end
+  return #plan.list
 end
 
 function Core.gaugePos(price, buy, sell)
@@ -311,6 +339,51 @@ function Core.sortBy(rows, field, dir)
   return out
 end
 
+-- Goods' order, { field = "profit", "name" or "held", dir }, nil for the list's own: after a click on a field's header, its
+-- first direction (A to Z, else biggest first), then the other, then none.
+function Core.goodsSort(sort, field)
+  local first, second = "desc", "asc"
+  if field == "name" then first, second = second, first end
+  if not sort or sort.field ~= field then return { field = field, dir = first } end
+  if sort.dir == first then return { field = field, dir = second } end
+end
+
+-- The saved Goods order: a former one, "desc" or "asc", was the profit's.
+function Core.savedSort(v)
+  if type(v) == "string" then return { field = "profit", dir = v } end
+  return v
+end
+
+-- Goods' rows in that order, as Core.sortBy does; nameOf(row): the item's name, nil while the game has not loaded it.
+function Core.sortGoodsBy(rows, sort, nameOf)
+  if not sort then return rows end
+  if sort.field == "name" then
+    for _, r in ipairs(rows) do
+      local name = nameOf(r)
+      r.name = name and name:lower()
+    end
+  end
+  return Core.sortBy(rows, sort.field, sort.dir)
+end
+
+-- An item's sub-tab, from C_Item.GetItemInfo's quality, equip slot and bind type: "equipment" (equippable, binds when
+-- equipped, uncommon to epic) or "components"; nil while the game has not loaded it.
+function Core.itemKind(quality, slot, bind)
+  if not quality then return nil end
+  local worn = slot and slot ~= "" and not slot:find("NON_EQUIP", 1, true)
+  return worn and bind == 2 and quality >= 2 and quality <= 4 and "equipment" or "components"
+end
+
+-- The rows of each sub-tab, in their order; kindOf(row): Core.itemKind's, a row without one in all alone.
+function Core.byKind(rows, kindOf)
+  local t = { all = rows, equipment = {}, components = {} }
+  for _, r in ipairs(rows) do
+    local list = t[kindOf(r)]
+    if list then list[#list + 1] = r end
+  end
+  return t
+end
+
 -- The cards, the Deals badge and the "Almost there" strip, over rows already sorted or not.
 function Core.summary(rows)
   local t = { buys = 0, sells = 0, buyCost = 0, buyGain = 0, sellWorth = 0, sellGain = 0, worth = 0, paid = 0,
@@ -440,6 +513,12 @@ function Core.saleRate(rate) return format("%.2f", rate) end
 -- Sold per day, then the sale rate in parentheses when known: "3.6 (0.45)".
 function Core.soldRate(sold, rate)
   return Core.perDay(sold) .. (rate and " (" .. Core.saleRate(rate) .. ")" or "")
+end
+
+-- An item's region sales wherever its average market price shows: "3.6 (0.45)", "—" for each TradeSkillMaster lacks.
+function Core.sales(sold, rate)
+  if not (sold or rate) then return "—" end
+  return (sold and Core.perDay(sold) or "—") .. " (" .. (rate and Core.saleRate(rate) or "—") .. ")"
 end
 
 -- A rule typed in the Rules card, nil when it does not read: sold per day and percent as numbers, gold as money.
@@ -1041,6 +1120,54 @@ function Core.historySummary(flips, now)
   end
   t.perHour = seconds > 0 and profit * 3600 / seconds or nil
   return t
+end
+
+-- Purchases --------------------------------------------------------------------
+-- Those sent and waiting for the game's answer, q: { commodity = the last one confirmed (its answer names no item; one at
+-- a time, so one still there at the next was refused without an answer), auctions = { [auctionID] = purchase } }. A purchase: { id, n, paid, vendor (the Vendor tab's, never the flip's),
+-- tsm (made in TradeSkillMaster's window, which counts it itself) }.
+function Core.purchaseSent(q, p, auctionID)
+  if auctionID then q.auctions[auctionID] = p else q.commodity = p end
+end
+
+-- The purchase an answer is for, nil when it was refused or is not one of these.
+function Core.purchaseAnswer(q, ok, auctionID)
+  local p
+  if auctionID then
+    p, q.auctions[auctionID] = q.auctions[auctionID], nil
+  else
+    p, q.commodity = q.commodity, nil
+  end
+  return ok and p or nil
+end
+
+-- What was bought and TradeSkillMaster does not count until its character's mailbox is read (StockpileDB.incoming, all:
+-- by realm, faction, character, then item): the characters of a realm and faction, { [name] = { [itemID] = quantity } }.
+function Core.incoming(all, realm, faction)
+  all[realm] = all[realm] or {}
+  all[realm][faction] = all[realm][faction] or {}
+  return all[realm][faction]
+end
+
+function Core.incomingAdd(chars, who, p)
+  if p.tsm then return end
+  chars[who] = chars[who] or {}
+  Core.ledgerAdd(chars[who], p.id, p.n)
+end
+
+-- Adds them to an item's counts (Tsm.read), as TradeSkillMaster would: who's in the mail, the others' with the alts'.
+function Core.incomingCount(d, chars, who, id)
+  for name, items in pairs(chars) do
+    local n, k = items[id] or 0, name == who and "mail" or "alts"
+    d[k], d.held = d[k] + n, d.held + n
+  end
+end
+
+-- who's open mailbox was read: all of it forgotten; false when there was nothing.
+function Core.incomingRead(chars, who)
+  local had = chars[who] ~= nil
+  chars[who] = nil
+  return had
 end
 
 -- Vendor ----------------------------------------------------------------------

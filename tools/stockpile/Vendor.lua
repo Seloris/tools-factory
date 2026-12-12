@@ -197,9 +197,9 @@ end
 
 -- Purchases --------------------------------------------------------------------------------------------------
 
--- Shopping.lua's purchase hooks see the flag: a Vendor purchase never counts for a flip.
-local function call(fn, ...)
-  ns.vendorBuying = true
+-- Shopping.lua's purchase hooks see the line: a Vendor purchase counts as held, never for a flip.
+local function call(l, fn, ...)
+  ns.vendorBuying = l
   local ok = pcall(fn, ...)
   ns.vendorBuying = nil
   return ok
@@ -322,7 +322,7 @@ function vendor.buy(l, shown)
   if quoted then
     l = b.line   -- what was quoted, whatever the minimum typed since
     b.stage = "buying"
-    if not call(C_AuctionHouse.ConfirmCommoditiesPurchase, l.id, l.n) then finish(b, false) end
+    if not call(l, C_AuctionHouse.ConfirmCommoditiesPurchase, l.id, l.n) then finish(b, false) end
     return ns.render()
   end
   b = { line = l, src = l.src }
@@ -331,10 +331,10 @@ function vendor.buy(l, shown)
   wait(b)
   if l.auctionID then
     b.stage, b.paid = "buying", l.cost
-    if not call(C_AuctionHouse.PlaceBid, l.auctionID, l.cost) then return finish(b, false) end
+    if not call(l, C_AuctionHouse.PlaceBid, l.auctionID, l.cost) then return finish(b, false) end
   else
     b.stage = "quoting"
-    if not call(C_AuctionHouse.StartCommoditiesPurchase, l.id, l.n) then return finish(b, false) end
+    if not call(l, C_AuctionHouse.StartCommoditiesPurchase, l.id, l.n) then return finish(b, false) end
   end
   ns.render()
 end

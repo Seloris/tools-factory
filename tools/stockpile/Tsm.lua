@@ -6,6 +6,13 @@ ns.Tsm = Tsm
 
 function Tsm.available() return TSM_API ~= nil end
 
+-- Its auction window shows: what is bought then, TSM counts itself.
+function Tsm.auctionShown()
+  if not TSM_API then return false end
+  local ok, shown = pcall(TSM_API.IsUIVisible, "AUCTION")
+  return ok and shown or false
+end
+
 local function price(source, itemString)
   if not TSM_API then return nil end
   local ok, value = pcall(TSM_API.GetCustomPriceValue, source, itemString)
@@ -41,7 +48,8 @@ function Tsm.figures(itemID)
   return out
 end
 
--- Held sums every character's bags, bank, mail and auctions, plus the warband bank.
+-- Held sums every character's bags, bank, mail and auctions, plus the warband bank, as TSM counts them
+-- (Core.incomingCount adds what it does not count yet).
 function Tsm.read(itemID)
   local s = "i:" .. itemID
   local ok, player, alts, auctions, altAuctions = pcall(TSM_API.GetPlayerTotals, s)

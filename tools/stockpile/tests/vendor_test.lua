@@ -76,6 +76,12 @@ local function searches(n)   -- sent by another addon
   for _ = 1, n do C_AuctionHouse.SendSellSearchQuery() end
 end
 
+-- What Shopping.lua's purchase hooks read during the call: the line bought.
+local hooked
+for _, name in ipairs({ "PlaceBid", "ConfirmCommoditiesPurchase" }) do
+  hooksecurefunc(C_AuctionHouse, name, function() hooked = ns.vendorBuying end)
+end
+
 game.fire("ADDON_LOADED", "SeloStockpile")
 ns.render()
 
@@ -88,6 +94,8 @@ eq(game.shown, 3, "an auction at the vendor price is not listed")
 game.advance(1)
 click(1)
 eq(game.sent[1][1] .. ":" .. game.sent[1][2], "11:40", "read: one click buys the auction at its buyout")
+eq(hooked.id .. ":" .. hooked.n, "1:1", "the purchase hooks know the item and how many")
+eq(ns.vendorBuying, nil, "for that call only")
 click(1)
 eq(#game.sent, 1, "no second purchase while the first waits")
 game.fire("AUCTION_HOUSE_PURCHASE_COMPLETED", 11)

@@ -1411,4 +1411,200 @@ C.ledgerForget(mine, 1, 2)
 eq(mine[1], nil, "ledger: all sold, the item leaves")
 eq(alt[1], 2, "ledger: the other character's untouched")
 
+-- Purchases TradeSkillMaster does not count yet: sent, answered, held at once, forgotten when the mailbox is read.
+local all, sent = {}, { auctions = {} }
+local function chars(realm, faction) return C.incoming(all, realm or "Realm", faction or "Horde") end
+local function answered(ok, auctionID)
+  local p = C.purchaseAnswer(sent, ok, auctionID)
+  if p then C.incomingAdd(chars(), "Ann", p) end
+  return p
+end
+-- what TSM counts (held, mail, alts), then what who holds on realm and faction, purchases added: "held/mail/alts"
+local function heldOf(id, who, realm, faction, d)
+  d = d or { held = 10, mail = 2, alts = 3 }
+  C.incomingCount(d, chars(realm, faction), who or "Ann", id)
+  return string.format("%d/%d/%d", d.held, d.mail, d.alts), d
+end
+eq(heldOf(7), "10/2/3", "purchase: none")
+C.purchaseSent(sent, { id = 7, n = 5 })
+eq(heldOf(7), "10/2/3", "purchase: unanswered, it counts nothing")
+answered(true)
+eq(heldOf(7), "15/7/3", "purchase: confirmed, held in the mail, on top of what is held")
+eq(answered(true), nil, "purchase: an answer to nothing sent")
+C.purchaseSent(sent, { id = 7, n = 2 }, 91)
+eq(answered(true, 90), nil, "purchase: another auction's answer")
+answered(true, 91)
+eq(answered(true, 91), nil, "purchase: an answer counts once")
+eq(heldOf(7), "17/9/3", "purchase: two add up")
+C.purchaseSent(sent, { id = 7, n = 100 })
+eq(answered(false), nil, "purchase: refused")
+C.purchaseSent(sent, { id = 8, n = 4 })
+eq(answered(true).id, 8, "purchase: the next answer goes to its own purchase")
+eq(heldOf(7), "17/9/3", "purchase: refused, it counts nothing")
+eq(heldOf(8), "14/6/3", "purchase: an untracked item is recorded too")
+C.purchaseSent(sent, { id = 7, n = 200 })
+C.purchaseSent(sent, { id = 6, n = 10 })
+eq(answered(true).id, 6, "purchase: one never answered, the next one's success is its own")
+eq(answered(true), nil, "purchase: one never answered is forgotten by the next")
+eq(heldOf(7) .. " " .. heldOf(6), "17/9/3 20/12/3", "purchase: one never answered counts nothing")
+C.purchaseSent(sent, { id = 7, n = 50 }, 93)
+C.purchaseSent(sent, { id = 5, n = 1 }, 94)
+eq(answered(true, 94).id, 5, "purchase: an auction never answered, another's answer is its own")
+eq(heldOf(7) .. " " .. heldOf(5), "17/9/3 11/3/3", "purchase: an auction never answered counts nothing")
+C.purchaseSent(sent, { id = 9, n = 4, tsm = true })
+C.purchaseSent(sent, { id = 9, n = 1, tsm = true }, 92)
+eq(answered(true).tsm and answered(true, 92).id, 9, "purchase: in TSM's window, still answered for the flip")
+eq(heldOf(9), "10/2/3", "purchase: in TSM's window, left to TSM")
+C.purchaseSent(sent, { id = 9, n = 4, vendor = true })
+eq(answered(true).vendor, true, "purchase: the Vendor tab's, marked")
+eq(heldOf(9), "14/6/3", "purchase: the Vendor tab's counts as held")
+eq(heldOf(7, nil, nil, nil, { held = 1, mail = 0, alts = 0 }), "8/7/0", "purchase: units used or sold meanwhile leave it")
+-- the Buy signal
+local function signalOf(id, tsmHeld, target)
+  local _, d = heldOf(id, nil, nil, nil, { held = tsmHeld, mail = 0, alts = 0 })
+  return row({ held = d.held, price = 100, buyUnder = 120, sellOver = 200, target = target })
+end
+eq(signalOf(7, 3, 10).signal, "wait", "purchase: target reached, no Buy")
+eq(signalOf(7, 3, 12).n, 2, "purchase: a partial one leaves the rest to buy")
+-- other characters
+eq(heldOf(7, "Bob"), "17/2/10", "purchase: another character of the realm and faction counts it")
+eq(heldOf(7, "Bob", "Elsewhere"), "10/2/3", "purchase: another realm does not")
+eq(heldOf(7, "Bob", nil, "Alliance"), "10/2/3", "purchase: another faction does not")
+C.incomingAdd(chars(), "Bob", { id = 7, n = 1 })
+eq(heldOf(7), "18/9/4", "purchase: both characters'")
+-- saved and read back: the same plain tables, by realm, faction, character and item
+eq(all.Realm.Horde.Ann[7], 7, "purchase: what is saved")
+all = { Realm = { Horde = { Ann = { [7] = 7, [8] = 4 }, Bob = { [7] = 1 } } } }
+eq(heldOf(7), "18/9/4", "purchase: a saved record counts the same")
+-- the mailbox read
+eq(C.incomingRead(chars(), "Ann"), true, "mailbox: something was waiting")
+eq(heldOf(7), "11/2/4", "mailbox: the character's forgotten, never another's")
+eq(heldOf(8), "10/2/3", "mailbox: every item of it")
+eq(C.incomingRead(chars(), "Ann"), false, "mailbox: a second read changes nothing")
+eq(heldOf(7), "11/2/4", "mailbox: still the other's")
+C.incomingAdd(chars(), "Ann", { id = 7, n = 3 })
+eq(heldOf(7), "14/5/4", "mailbox: bought again after a read")
+
+-- Average market price: market value, else the region's.
+eq(C.average(100, 200), 100, "average: the market value")
+eq(C.average(nil, 200), 200, "average: else the region's")
+eq(C.average(nil, nil), nil, "average: none")
+
+-- Price resets: back to TSM's suggestion, locked items kept.
+local function good(id, held, market, e)
+  e = e or {}
+  e.id = id
+  return { entry = e, held = held, market = market }
+end
+local goodsRows = {
+  good(1, 0, 1000, { buyUnder = 1, sellOver = 2, target = 40, batch = 5 }),
+  good(2, 7, 1000, { buyUnder = 1, sellOver = 2 }),
+  good(3, 0, 1000, { buyUnder = 1, sellOver = 2, target = 1, locked = true }),
+  good(4, 7, 1000, { buyUnder = 1, sellOver = 2, target = 1, locked = true }),
+  good(5, 0, nil, { buyUnder = 1, sellOver = 2 }),
+  good(6, 0, 1, { buyUnder = 1, sellOver = 2 }),
+  good(7, 0, 1000, { buyUnder = 850, sellOver = 1200 }),
+  good(8, 0, 1000),
+}
+goodsRows[#goodsRows + 1] = good(9, 0, nil, { buyUnder = 1, sellOver = 2 })
+goodsRows[#goodsRows].region = 2000
+local function ids(plan)
+  local s = {}
+  for i, x in ipairs(plan.list) do s[i] = string.format("%d", x.entry.id) end
+  return table.concat(s, " ")
+end
+local plan = C.resetPlan(goodsRows, true)
+eq(ids(plan), "1 8 9", "reset unheld: no TSM price, a few coppers, already there, locked and held left out")
+eq(plan.locked, 1, "reset unheld: the unheld locked kept")
+plan = C.resetPlan(goodsRows, false)
+eq(ids(plan), "1 2 8 9", "reset all: held ones too")
+eq(plan.locked, 2, "reset all: every locked kept")
+eq(goodsRows[1].entry.buyUnder, 1, "reset: the plan changes nothing")
+eq(C.resetApply(plan), 4, "reset: how many")
+local function entryOf(i)
+  local e = goodsRows[i].entry
+  return table.concat({ tostring(e.buyUnder), tostring(e.sellOver), tostring(e.target), tostring(e.batch) }, "/")
+end
+eq(entryOf(1), "850/1200/40/5", "reset: the suggestion, target and batch kept")
+eq(entryOf(2), "850/1200/nil/nil", "reset: no target, reset and still without")
+eq(entryOf(3), "1/2/1/nil", "reset: a locked item's prices kept")
+eq(entryOf(5), "1/2/nil/nil", "reset: no TSM price, kept")
+eq(entryOf(6), "1/2/nil/nil", "reset: a price of a few coppers, kept")
+eq(entryOf(8), "850/1200/nil/nil", "reset: no prices yet, set")
+eq(entryOf(9), "1700/2400/nil/nil", "reset: from the region average alone")
+plan = C.resetPlan(goodsRows, false)
+eq(#plan.list .. ":" .. plan.locked, "0:2", "reset: nothing left to do")
+eq(C.resetApply(plan), 0, "reset: nothing done")
+eq(#C.resetPlan({}, true).list, 0, "reset: nothing tracked")
+local arriving = { held = 0, mail = 0, alts = 0 }
+C.incomingCount(arriving, chars(), "Ann", 7)
+eq(#C.resetPlan({ good(7, arriving.held, 1000) }, true).list, 0, "reset unheld: a purchase not counted yet is held")
+local lockedEntry = { id = 1, buyUnder = 10, sellOver = 20, target = 1, locked = true }
+C.goodsFromFlip(lockedEntry, 5000, 1000, 3)
+eq(lockedEntry.sellOver, 5000, "lock: Add to Goods still changes the prices")
+
+-- Goods order: by profit, name or stock, one at a time, three clicks each.
+local function clicks(sort, ...)
+  local out = {}
+  for i, field in ipairs({ ... }) do
+    sort = C.goodsSort(sort, field)
+    out[i] = sort and sort.field .. ":" .. sort.dir or "none"
+  end
+  return table.concat(out, " ")
+end
+eq(clicks(nil, "name", "name", "name", "name"), "name:asc name:desc none name:asc", "goods order: name, A to Z first")
+eq(clicks(nil, "held", "held", "held"), "held:desc held:asc none", "goods order: stock, most held first")
+eq(clicks(nil, "profit", "profit", "profit"), "profit:desc profit:asc none", "goods order: profit, biggest first")
+eq(clicks(nil, "name", "held", "profit", "name"), "name:asc held:desc profit:desc name:asc", "goods order: another header starts over")
+eq(C.savedSort("asc").field .. C.savedSort("asc").dir, "profitasc", "goods order: a former value is the profit's")
+eq(C.savedSort("desc").dir, "desc", "goods order: the other one")
+eq(C.savedSort(nil), nil, "goods order: none saved")
+local savedOne = { field = "name", dir = "asc" }
+eq(C.savedSort(savedOne), savedOne, "goods order: a new one as it is")
+local names = { "Silk", nil, "apple", "Wool", "silk" }
+local stocked = {}
+for i, held in ipairs({ 5, 9, 0, 5, 7 }) do stocked[i] = { id = i, held = held, profit = held } end
+local function nameOf(x) return names[x.id] end
+local function ordered(sort) return idsOf(C.sortGoodsBy(stocked, sort, nameOf)) end
+eq(ordered({ field = "name", dir = "asc" }), "3 1 5 4 2", "goods order: A to Z, case ignored, ties in order, unloaded last")
+eq(ordered({ field = "name", dir = "desc" }), "4 1 5 3 2", "goods order: Z to A, unloaded still last")
+eq(ordered({ field = "held", dir = "desc" }), "2 5 1 4 3", "goods order: most held first")
+eq(ordered({ field = "held", dir = "asc" }), "3 1 4 5 2", "goods order: least held first")
+eq(ordered(nil), "1 2 3 4 5", "goods order: the list's own")
+names[2] = "Bolt"
+eq(ordered({ field = "name", dir = "asc" }), "3 2 1 5 4", "goods order: a name just loaded takes its place")
+
+-- Sub-tabs: equipment that binds when equipped, uncommon to epic; everything else a component; unknown data neither.
+eq(C.itemKind(1, "INVTYPE_HEAD", 2), "components", "kind: common")
+eq(C.itemKind(2, "INVTYPE_HEAD", 2), "equipment", "kind: uncommon")
+eq(C.itemKind(3, "INVTYPE_HEAD", 2), "equipment", "kind: rare")
+eq(C.itemKind(4, "INVTYPE_WEAPON", 2), "equipment", "kind: epic")
+eq(C.itemKind(5, "INVTYPE_HEAD", 2), "components", "kind: legendary")
+eq(C.itemKind(3, "INVTYPE_HEAD", 1), "components", "kind: bound on pickup")
+eq(C.itemKind(3, "INVTYPE_HEAD", 0), "components", "kind: unbound")
+eq(C.itemKind(3, "", 2), "components", "kind: no slot")
+eq(C.itemKind(3, nil, 2), "components", "kind: no slot given")
+eq(C.itemKind(3, "INVTYPE_NON_EQUIP_IGNORE", 2), "components", "kind: a non-equip slot")
+eq(C.itemKind(nil, nil, nil), nil, "kind: not loaded yet")
+local kinds = { "components", "equipment", nil, "components", "equipment" }
+local near1 = row({ held = 10, price = 3410, buyUnder = 3400, sellOver = 9000, target = 20 })
+local near2 = row({ held = 10, price = 3420, buyUnder = 3400, sellOver = 9000, target = 20 })
+near1.id, near2.id = 1, 2
+local sub = C.byKind({ near1, near2, { id = 3 }, { id = 4 }, { id = 5 } }, function(x) return kinds[x.id] end)
+eq(#sub.all .. ":" .. #sub.equipment .. ":" .. #sub.components, "5:2:2", "sub-tabs: counts, the unknown in All alone")
+eq(idsOf(sub.components) .. " / " .. idsOf(sub.equipment), "1 4 / 2 5", "sub-tabs: the list's order kept")
+eq(C.summary({ sub.equipment[1] }).near[1], near2, "sub-tabs: Almost there of its items alone")
+eq(#C.byKind({}, nameOf).equipment, 0, "sub-tabs: empty")
+due.id, full.id = 1, 2
+sub = C.byKind({ due, full }, function(x) return kinds[x.id] end)
+eq(C.nextBatch(sub.components).post, due, "sub-tabs: the next batch of its items")
+eq(C.nextBatch(sub.equipment).wait, full, "sub-tabs: never one out of sight")
+
+-- Sold per day and sale rate beside the average market price, each "—" when TSM has none.
+eq(C.sales(3.6, 0.449), "3.6 (0.45)", "sales: both")
+eq(C.sales(3.6, nil), "3.6 (—)", "sales: no sale rate")
+eq(C.sales(nil, 0.449), "— (0.45)", "sales: no sold per day")
+eq(C.sales(0, 0), "0.0 (0.00)", "sales: none sold is a figure")
+eq(C.sales(nil, nil), "—", "sales: neither")
+
 print(string.format("%d core assertions passed", count))

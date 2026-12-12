@@ -289,9 +289,8 @@ backButton:SetScript("OnClick", function()
   changed()
 end)
 
--- commodities: confirmed purchases waiting for their answer, oldest first (the game answers them in order);
--- commodityTotal: the price of the purchase being confirmed; auctions: item buys by auction id.
-local commodities, commodityTotal, auctions = {}, nil, {}
+-- purchases: those waiting for their answer (Core.purchaseSent); commodityTotal: the price of the one being confirmed.
+local purchases, commodityTotal = { auctions = {} }, nil
 
 -- Read price depth: the Blackwater depth of the lines still to buy, then each takes how many its flip now says to buy;
 -- auto: read by itself, no chat line but a stop's.
@@ -318,7 +317,7 @@ depthButton:SetScript("OnClick", function() readDepth() end)
 function shop.autoDepth()
   if not (db and db.step == 1 and ns.house() == "Blackwater") then return end
   state.unread = true   -- until a read starts: what holds it back now calls readUnread at its end
-  if Scan.running() or commodityTotal or #commodities > 0 or ns.vendor.busy() then return end
+  if Scan.running() or commodityTotal or purchases.commodity or ns.vendor.busy() then return end
   for _, line in ipairs(db.lines) do
     if not Core.listDone(line) then return readDepth(true) end
   end
@@ -331,7 +330,7 @@ function shop.readUnread() if state.unread then shop.autoDepth() end end
 -- Recap: the Sell step's price, read at the click, before posting ---------------
 
 local recap = CreateFrame("Frame", nil, w, "BackdropTemplate")
-recap:SetSize(340, 316)
+recap:SetSize(340, 336)
 recap:SetPoint("TOPLEFT", w, "TOPRIGHT", 8, -40)
 recap:SetFrameStrata("DIALOG")
 recap:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8x8", edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = 1 })
@@ -357,16 +356,17 @@ recapRow("qty", L.recapQty, -36)
 recapRow("sold", L.tipMkSold, -56)   -- how fast it sells, to choose the quantity
 recapRow("rate", L.tipMkRate, -76)
 recapRow("suggested", L.recapSuggested, -96)
-recapRow("lowest", L.recapLowest, -116)
-recapRow("price", L.recapPrice, -136)
-recapRow("duration", L.recapDuration, -156)
-recapRow("worth", L.recapWorth, -180)
-recapRow("profit", L.recapProfit, -200)
-recapRow("advised", L.recapAdvised, -220)
+recapRow("avg", L.colAvgMarket, -116)
+recapRow("lowest", L.recapLowest, -136)
+recapRow("price", L.recapPrice, -156)
+recapRow("duration", L.recapDuration, -176)
+recapRow("worth", L.recapWorth, -200)
+recapRow("profit", L.recapProfit, -220)
+recapRow("advised", L.recapAdvised, -240)
 kv.duration.v:SetText(L.recapHours)
 local recapLine = fill(recap, "ARTWORK", 0.2, 0.2, 0.2)
-recapLine:SetPoint("TOPLEFT", 12, -174)
-recapLine:SetPoint("TOPRIGHT", -12, -174)
+recapLine:SetPoint("TOPLEFT", 12, -194)
+recapLine:SetPoint("TOPRIGHT", -12, -194)
 recapLine:SetHeight(1)
 local function recapBox(anchor, width)
   local box = CreateFrame("EditBox", nil, recap, "InputBoxTemplate")
@@ -384,12 +384,12 @@ qtyBox:SetNumeric(true)
 qtyBox:SetMaxLetters(5)
 local priceBox = recapBox(kv.price.v, 110)
 local recapWarn = text(recap, "GameFontHighlightSmall")
-recapWarn:SetPoint("TOPLEFT", 12, -240)
+recapWarn:SetPoint("TOPLEFT", 12, -260)
 recapWarn:SetWidth(316)
 recapWarn:SetWordWrap(true)
 recapWarn:SetTextColor(1, 0.29, 0.29)
 local recapHelp = text(recap, "GameFontHighlightSmall")
-recapHelp:SetPoint("TOPLEFT", 12, -268)
+recapHelp:SetPoint("TOPLEFT", 12, -288)
 recapHelp:SetWidth(316)
 recapHelp:SetWordWrap(true)
 recapHelp:SetText(L.recapHelp)
@@ -461,6 +461,9 @@ local function openRecap(line, lowest, goods)
   local _, sold, rate = ns.Tsm.saleStats(id)
   kv.sold.v:SetText(sold and Core.perDay(sold) or DASH)
   kv.rate.v:SetText(rate and Core.saleRate(rate) or DASH)
+  local d = ns.Tsm.available() and ns.Tsm.read(id) or {}
+  local avg = Core.average(d.market, d.region)
+  kv.avg.v:SetText(avg and money(avg) or DASH)
   local advice = Core.sellAdvice(sold, rate, left)
   kv.suggested.v:SetText(advice and format(L.recapOf, advice, left) or DASH)
   kv.lowest.v:SetText(lowest and money(lowest) or GREY .. L.recapNone .. "|r")
@@ -902,9 +905,14 @@ end)
 -- The game's and TradeSkillMaster's auction windows both buy through C_AuctionHouse: what is bought is read from the
 -- call, then counted when the game confirms the purchase. Purchases arrive by mail, so the bags cannot tell.
 
+-- Any purchase counts as held at once (Core.incomingAdd); all but the Vendor tab's may be the flip's.
 local function bought(p)
-  if p and not isAlt() then Core.flipHeld(db, have) end
-  local line = p and Core.flipBuy(db, p.id, p.n, p.paid)
+  if not p then return end
+  Core.incomingAdd(ns.incoming(), UnitName("player"), p)
+  C_Timer.After(p.tsm and 0.5 or 0, ns.refresh)   -- TSM counts its own a moment after the same answer
+  if p.vendor then return end
+  if not isAlt() then Core.flipHeld(db, have) end
+  local line = Core.flipBuy(db, p.id, p.n, p.paid)
   if not line then return end
   chat(format(Core.listDone(line) and L.boughtDoneChat or L.boughtChat, p.n, itemLink(p.id), line.bought, line.n))
   changed()
@@ -915,10 +923,14 @@ hooksecurefunc(C_AuctionHouse, "CancelCommoditiesPurchase", function()
   commodityTotal = nil
   C_Timer.After(1, shop.readUnread)
 end)
--- A Vendor tab purchase (ns.vendorBuying, Vendor.lua) never counts for the flip; a commodity's keeps its place in the
--- queue as false, since the game answers in order.
+-- ns.vendorBuying: the Vendor tab's line being bought (Vendor.lua).
+local function sent(id, n, paid, auctionID)
+  local vendor = ns.vendorBuying ~= nil
+  Core.purchaseSent(purchases, { id = id, n = n, paid = paid, vendor = vendor, tsm = not vendor and ns.Tsm.auctionShown() },
+    auctionID)
+end
 hooksecurefunc(C_AuctionHouse, "ConfirmCommoditiesPurchase", function(itemID, quantity)
-  commodities[#commodities + 1] = not ns.vendorBuying and { id = itemID, n = quantity, paid = commodityTotal }
+  sent(itemID, quantity, commodityTotal)
   commodityTotal = nil
 end)
 -- The auction's item, else (no info for it any more) the row of the last item search that holds it.
@@ -933,8 +945,10 @@ local function auctionItem(auctionID)
   end
 end
 hooksecurefunc(C_AuctionHouse, "PlaceBid", function(auctionID, bid)
+  local l = ns.vendorBuying
+  if l then return sent(l.id, l.n, bid, auctionID) end
   local info = auctionItem(auctionID)
-  if info and not ns.vendorBuying then auctions[auctionID] = { id = info.itemKey.itemID, n = info.quantity or 1, paid = bid } end
+  if info then sent(info.itemKey.itemID, info.quantity or 1, bid, auctionID) end
 end)
 
 -- Sales ----------------------------------------------------------------------
@@ -1032,6 +1046,17 @@ hooksecurefunc("TakeInboxMoney", function(index) mailTaken(index, nil, true) end
 hooksecurefunc("TakeInboxItem", function(index, attachment) mailTaken(index, attachment or 1) end)
 hooksecurefunc("AutoLootMailItem", function(index) mailTaken(index, true, true) end)
 
+-- The inbox read with the mailbox open: TSM counts it on the next frame, if still open then; a frame later, what this
+-- character bought is TSM's to count.
+local function inboxRead()
+  C_Timer.After(0, function()
+    if not state.mailbox then return end
+    C_Timer.After(0, function()
+      if Core.incomingRead(ns.incoming(), UnitName("player")) then ns.refresh() end
+    end)
+  end)
+end
+
 -- Events ---------------------------------------------------------------------
 
 local events = CreateFrame("Frame")
@@ -1091,6 +1116,7 @@ events:SetScript("OnEvent", function(_, event, a1, a2)
     shop.render()
   elseif event == "MAIL_INBOX_UPDATE" then
     settle()
+    inboxRead()
   elseif event == "MAIL_SEND_INFO_UPDATE" then
     sendWhenFilled()
     shop.render()
@@ -1106,14 +1132,13 @@ events:SetScript("OnEvent", function(_, event, a1, a2)
   elseif event == "COMMODITY_PRICE_UPDATED" then
     commodityTotal = a2   -- unit price, total price
   elseif event == "COMMODITY_PURCHASE_SUCCEEDED" then
-    bought(table.remove(commodities, 1))
+    bought(Core.purchaseAnswer(purchases, true))
     C_Timer.After(1, shop.readUnread)
   elseif event == "COMMODITY_PURCHASE_FAILED" then
-    table.remove(commodities, 1)
+    Core.purchaseAnswer(purchases, false)
     C_Timer.After(1, shop.readUnread)
   elseif event == "AUCTION_HOUSE_PURCHASE_COMPLETED" then
-    bought(auctions[a1])   -- also fires for a commodity, whose id was never recorded here
-    auctions[a1] = nil
+    if a1 then bought(Core.purchaseAnswer(purchases, true, a1)) end   -- also fires for a commodity, whose id was never recorded here
   elseif event == "ITEM_SEARCH_RESULTS_UPDATED" then
     lastItemKey = a1
   elseif event == "AUCTION_HOUSE_AUCTION_CREATED" then
@@ -1122,8 +1147,8 @@ events:SetScript("OnEvent", function(_, event, a1, a2)
     C_Timer.After(0, shop.render)   -- once UI.lua knows which house is open
     C_Timer.After(1, shop.autoDepth)   -- after the auction window's own opening queries, which would stop it
   elseif event == "AUCTION_HOUSE_CLOSED" then
-    wipe(commodities)
-    wipe(auctions)
+    purchases.commodity = nil
+    wipe(purchases.auctions)
     wipe(state.posts)
     commodityTotal, lastItemKey = nil, nil
     recap:Hide()
