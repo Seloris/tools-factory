@@ -1,0 +1,13 @@
+## Interface: 16001
+## Title: Selo: Bar
+## Group: Selo
+## Dependencies: Selo
+## Notes: Trois boutons à côté du micro menu d'Ellesmere UI : RestedXP, Stockpile et le volume du jeu.
+## Author: tools-factory
+## Version: 1.0.0
+## OptionalDeps: RXPGuides, SeloStockpile, EllesmereUIDataBars
+## SavedVariables: BarDB
+
+locale.lua
+core.lua
+ui.lua

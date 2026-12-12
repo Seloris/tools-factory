@@ -1,8 +1,0 @@
-{
-  "name": "wow-volume",
-  "private": true,
-  "description": "Dev tooling only (Lua 5.1 syntax check); not part of the addon.",
-  "devDependencies": {
-    "luaparse": "0.3.1"
-  }
-}

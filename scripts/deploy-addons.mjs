@@ -41,7 +41,7 @@ export function deployAddon(addon, target) {
 // Former addon name -> current one: WoW keys SavedVariables files by addon name, so a renamed addon starts empty unless
 // its old file is carried over (its contents keep the same Lua globals: the .toc's SavedVariables are unchanged).
 // shortcut: hand-kept list; drop an entry once its old files are gone from every game folder.
-export const FORMER_NAMES = { WowVolume: "SeloVolume", Stockpile: "SeloStockpile" };
+export const FORMER_NAMES = { Stockpile: "SeloStockpile" };
 
 // Copies WTF/Account/{acct}/SavedVariables/{old}.lua, and its per-character twin under {realm}/{char}/, to {new}.lua
 // when that one does not exist yet; the old file stays, .lua.bak files are skipped (the game rewrites them on save).

@@ -7,7 +7,7 @@ language:
 components:
   - name: selo
     path: tools/selo
-  - name: wow-volume
-    path: tools/wow-volume
+  - name: bar
+    path: tools/bar
   - name: stockpile
     path: tools/stockpile

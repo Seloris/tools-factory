@@ -16,11 +16,11 @@ One folder that WoW loads as is, under the name of its `.toc`, `Selo` (root `CLA
 ## Conventions
 
 - Keep it a manifest: anything an addon needs goes in that addon, never here (root `CLAUDE.md`, Tools: nothing is shared).
-- The `## Interface` follows the other addons' (`16001`, read from the client, as `tools/wow-volume/CLAUDE.md` says).
+- The `## Interface` follows the other addons' (`16001`, read from the client, as `tools/bar/CLAUDE.md` says).
 
 ## Testing
 
-No command: there is no code to parse or run. The check is manual, in game: the addon list shows one « Selo » line, collapsible, with « Selo: Volume » and « Selo: Stockpile » under it.
+No command: there is no code to parse or run. The check is manual, in game: the addon list shows one « Selo » line, collapsible, with « Selo: Bar » and « Selo: Stockpile » under it.
 
 ## Local run
 
