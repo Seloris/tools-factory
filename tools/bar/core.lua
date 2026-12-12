@@ -25,6 +25,19 @@ function core.nextDevice(count, current)
   return current % last + 1
 end
 
+-- Whether index is a real output device: neither the system default nor a device that is gone.
+function core.isRealDevice(count, index)
+  return index > 0 and index < count
+end
+
+-- The volume of the device switched to: its saved one, else the current percent, which becomes its own. The device left
+-- keeps percent too when it has none saved. volumes: percents by device name, 0 (no name) for the system default.
+function core.switchVolume(volumes, from, to, percent)
+  volumes[from] = volumes[from] or percent
+  volumes[to] = volumes[to] or percent
+  return volumes[to]
+end
+
 -- The step of Stockpile's flip in its saved variable: 1 to 5 going on, 6 done, nil without one.
 function core.flipStep(db)
   return db and db.shopping and db.shopping.step

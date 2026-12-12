@@ -41,6 +41,31 @@ eq(core.nextDevice(4, 0), 1, "device: default to first")
 eq(core.nextDevice(3, 7), 1, "device: gone, back to first")
 eq(core.nextDevice(2, 7), 1, "device: gone, one left")
 
+-- A real device: neither the system default nor gone.
+eq(core.isRealDevice(3, 0), false, "real: the system default")
+eq(core.isRealDevice(3, 1), true, "real: the first")
+eq(core.isRealDevice(3, 2), true, "real: the last")
+eq(core.isRealDevice(3, 3), false, "real: gone")
+eq(core.isRealDevice(0, 0), false, "real: no device at all")
+
+-- One volume per device: by name, 0 for the system default.
+local volumes = {}
+eq(core.switchVolume(volumes, "HP", "Casque", 20), 20, "switch: nothing saved, the volume stays")
+eq(volumes.HP, 20, "switch: the device left keeps its volume")
+eq(volumes.Casque, 20, "switch: the kept volume becomes the new device's")
+volumes.Casque = 10 -- the wheel
+eq(core.switchVolume(volumes, "Casque", "HP", 10), 20, "switch: back to the first's volume")
+eq(core.switchVolume(volumes, "HP", "Casque", 20), 10, "switch: and to the second's")
+eq(core.switchVolume(volumes, "HP", "Casque", 55), 10, "switch: volume changed outside the addon")
+eq(volumes.HP, 20, "switch: a saved volume is changed by the addon only")
+eq(core.switchVolume(volumes, "HP", "HP", 20), 20, "switch: two devices of the same name share one")
+eq(core.switchVolume(volumes, 0, "HP", 64), 20, "switch: from the system default")
+eq(volumes[0], 64, "switch: the system default has its own")
+eq(core.switchVolume(volumes, 0, "Système par défaut", 30), 30, "switch: a device named as the default")
+eq(volumes[0], 64, "switch: which is not the default")
+volumes.Casque = 0
+eq(core.switchVolume(volumes, "HP", "Casque", 20), 0, "switch: a saved 0 is a volume")
+
 -- Flip: the step saved by Stockpile; going on from 1 to 5, 6 is done.
 eq(core.flipStep(nil), nil, "flip: no addon data")
 eq(core.flipStep({}), nil, "flip: no flip ever")

@@ -234,9 +234,20 @@ local function isMuted() return GetCVar(SOUND) == "0" end
 local function device() return tonumber(GetCVar(DEVICE)) or 0 end
 local function nextDevice() return core.nextDevice(Sound_GameSystem_GetNumOutputDrivers(), device()) end
 
+-- The name of a real device, nil for the system default or a device that is gone.
+local function source(index)
+  return core.isRealDevice(Sound_GameSystem_GetNumOutputDrivers(), index)
+    and Sound_GameSystem_GetOutputDriverNameByIndex(index) or nil
+end
+
+local function setVolume(percent) SetCVar(VOLUME, tostring(percent / 100)) end
+
 local function useDevice(index)
-  if index == device() then return end -- no needless cut
+  local old = device()
+  if index == old then return end -- no needless cut
+  local percent = core.switchVolume(BarDB.volumes, source(old) or 0, source(index) or 0, core.percent(GetCVar(VOLUME)))
   SetCVar(DEVICE, tostring(index))
+  setVolume(percent) -- before the restart: the new device never plays at the old one's volume
   volume.changed = hovered == volume
   Sound_GameSystem_RestartSoundSystem()
 end
@@ -251,10 +262,7 @@ function volume.paint()
 end
 
 function volume.tip()
-  local index = device()
-  local real = index > 0 and index < Sound_GameSystem_GetNumOutputDrivers()
-  return core.volumeTip(core.percent(GetCVar(VOLUME)), isMuted(),
-    real and Sound_GameSystem_GetOutputDriverNameByIndex(index) or nil, volume.changed, nextDevice() ~= nil)
+  return core.volumeTip(core.percent(GetCVar(VOLUME)), isMuted(), source(device()), volume.changed, nextDevice() ~= nil)
 end
 
 -- The real devices, above the button.
@@ -293,7 +301,9 @@ volume:EnableMouseWheel(true)
 volume:SetScript("OnMouseWheel", function(_, delta)
   local percent = core.percent(GetCVar(VOLUME))
   local new = core.stepVolume(percent, delta, IsShiftKeyDown())
-  if new ~= percent then SetCVar(VOLUME, tostring(new / 100)) end
+  if new == percent then return end
+  BarDB.volumes[source(device()) or 0] = new
+  setVolume(new)
 end)
 
 -- Events ----------------------------------------------------------------------
@@ -311,6 +321,7 @@ events:SetScript("OnEvent", function(_, event, name)
     C_Timer.After(0, place) -- after Ellesmere UI's own handler, which builds the missing buttons
   elseif event == "PLAYER_LOGIN" then -- every addon is loaded, saved variables included, Ellesmere UI's bars built
     BarDB = BarDB or {}
+    BarDB.volumes = BarDB.volumes or {}
     if EllesmereUI and EllesmereUI.GetFontPath then -- as its own counters (the shadow is carried by the font object)
       local flags = EllesmereUI.GetFontOutlineFlag()
       EllesmereUI.PrimeFontShadow(volume.text, flags == "" and EllesmereUI.GetFontUseShadow())
