@@ -36,6 +36,8 @@ local function stop(reason)
   events:UnregisterAllEvents()
   if r and reason then r.onStop(reason) end
   if r and reason and r.after then Scan.price(r.after[1], r.after[2]) end
+  -- the flip's lines added meanwhile; never over the search that took this one's place
+  if r and reason ~= ns.L.stopReplaced then C_Timer.After(0, ns.shop.readUnread) end
 end
 
 -- The timeout is armed first: a throttle that never frees up, or a request that fails, still ends the scan, or calls

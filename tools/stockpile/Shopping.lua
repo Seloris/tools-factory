@@ -15,7 +15,9 @@ local CANCEL_POPUP = "SELO_STOCKPILE_CANCEL_FLIP"
 local db   -- StockpileDB.shopping: Core's flip { lines, step, base, recId }, plus alt and point
 local hist   -- StockpileDB.flipHistory: { flips }, Core.historySync's records
 -- mailbox: the mailbox is open; sending: the mail being filled, then sent; sel: the line clicked; reading: the item whose
--- lowest price Sell is reading; posts: the flip's posts waiting for the auction house's confirmation, oldest first
+-- lowest price Sell is reading; unread: lines whose price depth is still to read; world:
+-- PLAYER_ENTERING_WORLD came, the bags are readable;
+-- posts: the flip's posts waiting for the auction house's confirmation, oldest first
 local state = { offset = 0, posts = {} }
 local shop = {}
 ns.shop = shop
@@ -33,6 +35,9 @@ local function isAlt()
   local alt = db.alt and strsplit("-", db.alt)
   return alt ~= nil and alt:lower() == (UnitName("player") or ""):lower()
 end
+
+-- What the bags hold as a line joins the flip: nil on the alt, whose bags are not the buyer's (Core.flipHeld).
+local function heldNow(id) if not isAlt() then return have(id) end end
 
 -- Window -------------------------------------------------------------------
 
@@ -272,7 +277,7 @@ end)
 
 -- Done buying or Next, by hand at any step, or New flip once done; Back to the step before.
 mainButton:SetScript("OnClick", function()
-  if db.step == 6 then Core.flipCancel(db) else Core.flipNext(db, have) end
+  if db.step == 6 then Core.flipCancel(db) else Core.flipNext(db, have, isAlt()) end
   state.offset, state.sel = 0, nil
   changed()
 end)
@@ -293,6 +298,7 @@ local function readDepth(auto)
   for _, line in ipairs(db.lines) do
     if not Core.listDone(line) then ids[#ids + 1] = line.id end
   end
+  state.unread = nil
   depthButton:Disable()
   ns.depthSearch(ids, function(flipList)
     if flipList then
@@ -305,19 +311,25 @@ end
 depthButton:SetScript("OnClick", function() readDepth() end)
 
 -- At the Blackwater auction house the Buy step reads the price depth by itself, so that no line is bought on a count
--- that prices every listing at the lowest; never while a commodity purchase waits, whose search it would replace.
-local function autoDepth()
-  if not (db and db.step == 1 and ns.house() == "Blackwater" and not Scan.running()) then return end
-  if commodityTotal or #commodities > 0 then return end
+-- that prices every listing at the lowest; never while a commodity purchase waits, whose search it would replace,
+-- nor during a Vendor tab's scan or purchase.
+function shop.autoDepth()
+  if not (db and db.step == 1 and ns.house() == "Blackwater") then return end
+  state.unread = true   -- until a read starts: what holds it back now calls readUnread at its end
+  if Scan.running() or commodityTotal or #commodities > 0 or ns.vendor.busy() then return end
   for _, line in ipairs(db.lines) do
     if not Core.listDone(line) then return readDepth(true) end
   end
+  state.unread = nil
 end
+
+-- At the end of a scan, a search or a purchase (a second after a commodity's, as the auction window may search then).
+function shop.readUnread() if state.unread then shop.autoDepth() end end
 
 -- Recap: the Sell step's price, read at the click, before posting ---------------
 
 local recap = CreateFrame("Frame", nil, w, "BackdropTemplate")
-recap:SetSize(340, 256)
+recap:SetSize(340, 316)
 recap:SetPoint("TOPLEFT", w, "TOPRIGHT", 8, -40)
 recap:SetFrameStrata("DIALOG")
 recap:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8x8", edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = 1 })
@@ -340,16 +352,19 @@ local function recapRow(key, label, y)
   kv[key] = { k = k, v = v }
 end
 recapRow("qty", L.recapQty, -36)
-recapRow("lowest", L.recapLowest, -56)
-recapRow("price", L.recapPrice, -76)
-recapRow("duration", L.recapDuration, -96)
-recapRow("worth", L.recapWorth, -120)
-recapRow("profit", L.recapProfit, -140)
-recapRow("advised", L.recapAdvised, -160)
+recapRow("sold", L.tipMkSold, -56)   -- how fast it sells, to choose the quantity
+recapRow("rate", L.tipMkRate, -76)
+recapRow("suggested", L.recapSuggested, -96)
+recapRow("lowest", L.recapLowest, -116)
+recapRow("price", L.recapPrice, -136)
+recapRow("duration", L.recapDuration, -156)
+recapRow("worth", L.recapWorth, -180)
+recapRow("profit", L.recapProfit, -200)
+recapRow("advised", L.recapAdvised, -220)
 kv.duration.v:SetText(L.recapHours)
 local recapLine = fill(recap, "ARTWORK", 0.2, 0.2, 0.2)
-recapLine:SetPoint("TOPLEFT", 12, -114)
-recapLine:SetPoint("TOPRIGHT", -12, -114)
+recapLine:SetPoint("TOPLEFT", 12, -174)
+recapLine:SetPoint("TOPRIGHT", -12, -174)
 recapLine:SetHeight(1)
 local function recapBox(anchor, width)
   local box = CreateFrame("EditBox", nil, recap, "InputBoxTemplate")
@@ -367,12 +382,12 @@ qtyBox:SetNumeric(true)
 qtyBox:SetMaxLetters(5)
 local priceBox = recapBox(kv.price.v, 110)
 local recapWarn = text(recap, "GameFontHighlightSmall")
-recapWarn:SetPoint("TOPLEFT", 12, -180)
+recapWarn:SetPoint("TOPLEFT", 12, -240)
 recapWarn:SetWidth(316)
 recapWarn:SetWordWrap(true)
 recapWarn:SetTextColor(1, 0.29, 0.29)
 local recapHelp = text(recap, "GameFontHighlightSmall")
-recapHelp:SetPoint("TOPLEFT", 12, -208)
+recapHelp:SetPoint("TOPLEFT", 12, -268)
 recapHelp:SetWidth(316)
 recapHelp:SetWordWrap(true)
 recapHelp:SetText(L.recapHelp)
@@ -441,8 +456,13 @@ local function openRecap(line, lowest, goods)
   recap:ClearAllPoints()
   if goods then recap:SetPoint("TOP", anchor, "TOP", 0, -56) else recap:SetPoint("TOPLEFT", w, "TOPRIGHT", 8, -40) end
   recapTitle:SetText(format(L.recapTitle, itemLabel(id)))
+  local _, sold, rate = ns.Tsm.saleStats(id)
+  kv.sold.v:SetText(sold and Core.perDay(sold) or DASH)
+  kv.rate.v:SetText(rate and Core.saleRate(rate) or DASH)
+  local advice = Core.sellAdvice(sold, rate, left)
+  kv.suggested.v:SetText(advice and format(L.recapOf, advice, left) or DASH)
   kv.lowest.v:SetText(lowest and money(lowest) or GREY .. L.recapNone .. "|r")
-  qtyBox:SetText(format("%d", left))
+  qtyBox:SetText(format("%d", advice or left))
   priceBox:SetText(lowest and Core.moneyText(Core.undercut(lowest)) or "")
   recap:Show()
   updateRecap()
@@ -817,11 +837,30 @@ function shop.open() w:Show() end
 
 -- Start flip: the ticked flips, each with the quantity Flip suggests and its dearest listing that pays as the most each.
 function shop.start(picked)
-  if not (db and Core.flipStart(db, picked, have)) then return end
+  if not (db and Core.flipStart(db, picked, heldNow)) then return end
   state.offset, state.sel = 0, nil
   w:Show()
   changed()
-  autoDepth()
+  shop.autoDepth()
+end
+
+-- Add to flip: the ticked flips not in the flip join it (Core.flipAdd); a flip window closed by hand stays closed.
+function shop.add(picked)
+  local n = Core.flipAdd(db, picked, heldNow)
+  if n == 0 then return end
+  state.offset, state.sel = 0, nil
+  chat(format(L.addedChat, n))
+  changed()
+  state.unread = true   -- away from Blackwater too
+  shop.autoDepth()
+end
+
+-- The Add to flip button: how many of the ticked flips are not in the flip, whether its step takes them, its tooltip.
+function shop.addable(picked)
+  local n, open = #Core.flipNew(db, picked), db.step <= 2
+  local why = (db.step == 6 and L.addDone) or (not open and L.addLate) or (n > 0 and L.addTip)
+    or (#picked > 0 and L.addAll) or L.addNone
+  return n, open, why
 end
 
 -- On the alt at Receive, what reached its bags counts as received.
@@ -861,12 +900,18 @@ end)
 -- call, then counted when the game confirms the purchase. Purchases arrive by mail, so the bags cannot tell.
 
 local function bought(p)
+  if p and not isAlt() then Core.flipHeld(db, have) end
   local line = p and Core.flipBuy(db, p.id, p.n, p.paid)
   if not line then return end
   chat(format(Core.listDone(line) and L.boughtDoneChat or L.boughtChat, p.n, itemLink(p.id), line.bought, line.n))
   changed()
 end
 
+-- A quote let go no longer holds the price depth read back.
+hooksecurefunc(C_AuctionHouse, "CancelCommoditiesPurchase", function()
+  commodityTotal = nil
+  C_Timer.After(1, shop.readUnread)
+end)
 -- A Vendor tab purchase (ns.vendorBuying, Vendor.lua) never counts for the flip; a commodity's keeps its place in the
 -- queue as false, since the game answers in order.
 hooksecurefunc(C_AuctionHouse, "ConfirmCommoditiesPurchase", function(itemID, quantity)
@@ -1015,12 +1060,14 @@ events:SetScript("OnEvent", function(_, event, a1, a2)
   elseif not db then
     return
   elseif event == "PLAYER_ENTERING_WORLD" then
-    -- the alt logging on at Receive: its bags as they are now are the baseline (Core.flipReceive), and the window opens
-    if a1 and db.step == 4 and isAlt() then
-      receive()
-      w:Show()
-    end
+    -- (login, reload), neither on a zone change. The alt logging on at Receive: its bags as they are now are the baseline
+    -- (Core.flipReceive). The window opens on a flip in progress, on any character; a flip done only waits for New flip
+    state.world = true
+    if (a1 or a2) and not isAlt() then Core.flipHeld(db, have) end
+    if a1 then receive() end
+    if (a1 or a2) and db.step and db.step < 6 then w:Show() end
   elseif event == "BAG_UPDATE_DELAYED" then
+    if state.world and not isAlt() then Core.flipHeld(db, have) end
     receive()
     changed()
     splitDone()
@@ -1057,8 +1104,10 @@ events:SetScript("OnEvent", function(_, event, a1, a2)
     commodityTotal = a2   -- unit price, total price
   elseif event == "COMMODITY_PURCHASE_SUCCEEDED" then
     bought(table.remove(commodities, 1))
+    C_Timer.After(1, shop.readUnread)
   elseif event == "COMMODITY_PURCHASE_FAILED" then
     table.remove(commodities, 1)
+    C_Timer.After(1, shop.readUnread)
   elseif event == "AUCTION_HOUSE_PURCHASE_COMPLETED" then
     bought(auctions[a1])   -- also fires for a commodity, whose id was never recorded here
     auctions[a1] = nil
@@ -1068,7 +1117,7 @@ events:SetScript("OnEvent", function(_, event, a1, a2)
     auctionCreated()
   elseif event == "AUCTION_HOUSE_SHOW" then
     C_Timer.After(0, shop.render)   -- once UI.lua knows which house is open
-    C_Timer.After(1, autoDepth)     -- after the auction window's own opening queries, which would stop it
+    C_Timer.After(1, shop.autoDepth)   -- after the auction window's own opening queries, which would stop it
   elseif event == "AUCTION_HOUSE_CLOSED" then
     wipe(commodities)
     wipe(auctions)

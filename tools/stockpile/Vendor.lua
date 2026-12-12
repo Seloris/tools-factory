@@ -27,6 +27,14 @@ end
 local function sellOf(id) return select(11, C_Item.GetItemInfo(id)) end
 
 local function waiting() return state.buy and state.buy.stage ~= "quoted" end
+-- The quote not confirmed yet, let go.
+local function dropQuote()
+  if not state.buy then return end
+  C_AuctionHouse.CancelCommoditiesPurchase()
+  state.buy = nil
+end
+-- A scan or a purchase going on, an open quote included: the flip's price depth read waits for its end.
+function vendor.busy() return state.phase ~= nil or state.buy ~= nil end
 local function canBuy() return ns.house() ~= nil and not Scan.running() and not state.phase and not waiting() end
 
 -- Panel: Scan, the minimum, Buy all and Sell over the lines -------------------------------------------------
@@ -109,6 +117,13 @@ local function newRow(i)
   row.buy:SetSize(224, 20)
   row.buy:SetPoint("CENTER", row.cells.act)
   row.buy:SetScript("OnClick", function() vendor.buy(row.line) end)
+  -- As a Flip line's click; never during a purchase waiting for its answer, an open quote let go as by another line's Buy
+  row:SetScript("OnClick", function(self)
+    if Scan.running() or state.phase or waiting() then return end
+    dropQuote()
+    ns.flipClick(self.line)
+    ns.render()
+  end)
   row:SetScript("OnEnter", function(self)
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
     GameTooltip:SetItemByID(self.line.id)
@@ -157,6 +172,7 @@ local function finish(b, ok)
     state.notes[NOTES_SHOWN + 1] = nil
   end
   ns.render()
+  C_Timer.After(0, ns.shop.readUnread)
 end
 
 -- An auction's answer (its id told), else it counts as gone after BUY_TIMEOUT. A commodity has no timeout: its answers
@@ -181,10 +197,7 @@ function vendor.buy(l)
     if not call(C_AuctionHouse.ConfirmCommoditiesPurchase, l.id, l.n) then finish(b, false) end
     return ns.render()
   end
-  if b then
-    C_AuctionHouse.CancelCommoditiesPurchase()
-    state.buy = nil
-  end
+  dropQuote()
   if GetMoney() < l.cost then return ui.chat(L.vendorNoMoney) end
   b = { line = l, src = l.src }
   state.buy = b
@@ -236,6 +249,7 @@ local function stopped(reason)
   state.phase = nil
   ui.chat(format(L.vendorStopped, reason))
   ns.render()
+  if reason ~= L.stopReplaced then C_Timer.After(0, ns.shop.readUnread) end
 end
 
 -- The candidates' listings by others, each auction of an item with its id, then the lines.
@@ -252,6 +266,7 @@ local function readListings(keys)
     end
     state.found, state.phase, state.totals, state.notes = found, nil, { spent = 0, profit = 0 }, {}
     ns.render()
+    C_Timer.After(0, ns.shop.readUnread)
   end
   if #keys == 0 then return done() end
   Scan.depth(items, keys, {
@@ -288,10 +303,7 @@ end
 
 scanButton:SetScript("OnClick", function()
   if not ns.house() or Scan.running() or state.phase or waiting() then return end
-  if state.buy then
-    C_AuctionHouse.CancelCommoditiesPurchase()
-    state.buy = nil
-  end
+  dropQuote()
   state.phase = "browse"
   ns.scan(afterBrowse)
   ns.render()

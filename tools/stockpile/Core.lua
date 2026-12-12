@@ -550,17 +550,43 @@ local function keepLines(fl, test)
   end
 end
 
--- One flip at a time: false while one goes on, or with nothing ticked. Each line keeps what the bags held at the start
--- (held), so that Collect counts only what came since.
-function Core.flipStart(fl, rows, have)
-  if fl.step or #rows == 0 then return false end
-  fl.lines, fl.base, fl.back = {}, nil, nil
+-- The rows whose item is not in the flip.
+function Core.flipNew(fl, rows)
+  local out = {}
   for _, r in ipairs(rows) do
+    if not Core.listFind(fl.lines, r.id) then out[#out + 1] = r end
+  end
+  return out
+end
+
+-- Adds the rows not in the flip at the Buy step, or at Collect, which then goes back to Buy with its counts; from Send on
+-- the goods are on their way. Each line keeps what the bags held then (held), so that Collect counts only what came
+-- since; have gives nil on the alt, whose bags are not the buyer's (flipHeld then). Returns the lines added.
+function Core.flipAdd(fl, rows, have)
+  if fl.step ~= 1 and fl.step ~= 2 then return 0 end
+  local new = Core.flipNew(fl, rows)
+  for _, r in ipairs(new) do
     local l = Core.listAdd(fl.lines, r.id, r.n, r.top)
     l.held, l.target, l.each = have(r.id), r.target, r.each
+    if fl.base then fl.base[r.id] = nil end   -- Receive was seen before a Back: a new baseline for this item
   end
-  fl.step = 1
+  if #new > 0 then fl.step, fl.back = 1, nil end
+  return #new
+end
+
+-- One flip at a time: false while one goes on, or with nothing ticked.
+function Core.flipStart(fl, rows, have)
+  if fl.step or #rows == 0 then return false end
+  fl.lines, fl.base, fl.step = {}, nil, 1
+  Core.flipAdd(fl, rows, have)
   return true
+end
+
+-- On the buyer, before a purchase counts: what its bags hold, for the lines started or added on the alt.
+function Core.flipHeld(fl, have)
+  for _, l in ipairs(fl.lines) do
+    if not l.held and l.bought == 0 then l.held = have(l.id) end
+  end
 end
 
 -- What reached the bags since the flip started, up to what was bought.
@@ -583,8 +609,9 @@ end
 -- Buy: the lines with nothing bought leave. Collect: what reached the bags (have(id)) since the start, up to bought, is
 -- what is sent and sold, a line with none leaving; with none in the bags at all, what was bought. Send: everything to send
 -- counts as sent (mailed another way); Receive: everything sent counts as received; Sell: the flip is done.
+-- onAlt: the bags hold what was received, so Collect keeps what was to send (what was bought for a line never counted).
 -- False with no flip, or once done.
-function Core.flipNext(fl, have)
+function Core.flipNext(fl, have, onAlt)
   local s = fl.step
   if not s or s > 5 then return false end
   if s == 1 then
@@ -592,8 +619,12 @@ function Core.flipNext(fl, have)
   elseif s == 2 then
     local any = false
     for _, l in ipairs(fl.lines) do any = any or collected(l, have) > 0 end
-    -- never under what was already mailed (Back from Send or later, then Next)
-    for _, l in ipairs(fl.lines) do l.toSend = max(l.sent, any and collected(l, have) or l.bought) end
+    -- what was already mailed (Back from Send or later, then Next) counts on top of what the bags hold
+    for _, l in ipairs(fl.lines) do
+      local n = any and min(l.sent + collected(l, have), l.bought) or l.bought
+      if onAlt then n = l.toSend > 0 and l.toSend or l.bought end
+      l.toSend = max(l.sent, n)
+    end
     keepAny(fl, function(l) return l.toSend end)
   elseif s == 3 then
     for _, l in ipairs(fl.lines) do l.sent = max(l.sent, l.toSend) end
@@ -654,12 +685,10 @@ end
 -- received; track the mails taken if it ever matters.
 function Core.flipReceive(fl, have)
   if fl.step ~= 4 then return end
-  if not fl.base then
-    fl.base = {}
-    for _, l in ipairs(fl.lines) do fl.base[l.id] = have(l.id) end
-  end
+  fl.base = fl.base or {}
   for _, l in ipairs(fl.lines) do
-    l.received = max(l.received, min(l.sent, max(0, have(l.id) - (fl.base[l.id] or 0))))
+    fl.base[l.id] = fl.base[l.id] or have(l.id)   -- on its own for an item added since
+    l.received = max(l.received, min(l.sent, max(0, have(l.id) - fl.base[l.id])))
   end
   Core.flipAdvance(fl)
 end
@@ -719,6 +748,19 @@ end
 function Core.recap(qty, unit, paid)
   local worth = qty * unit * CUT
   return worth, paid and worth - qty * paid
+end
+
+-- How many of left to sell now: an auction lasts 24 h, so a day of sales (sold, TSM's region sold per day) is the ceiling,
+-- and the region sale rate says how much of it to aim at (half when unknown); to the nearest, 1 to left; nil without sold.
+-- shortcut: what is already posted is not deducted; subtract the item's own auctions if suggestions pile up.
+local SELL_SHARES = { { 0.50, 1 }, { 0.30, 0.75 }, { 0.15, 0.50 }, { 0.05, 0.25 }, { 0, 0.10 } }   -- { sale rate from, share }
+function Core.sellAdvice(sold, rate, left)
+  if not sold then return nil end
+  local share = 0.50
+  for _, s in ipairs(rate and SELL_SHARES or {}) do
+    if rate >= s[1] then share = s[2]; break end
+  end
+  return min(left, max(1, floor(sold * share + 0.5)))
 end
 
 -- The resale price the Sell step advises: the higher of the flip's target and the lowest price whose profit after the cut
@@ -805,7 +847,7 @@ end
 -- (when that step began), steps ({ [1..5] = seconds }), doneAt (when the flip last reached done), last (latest sale or
 -- return), items }. An item: { id, n, bought,
 -- spent, unknown, posted, sold, revenue (after the cut), returned (expired or cancelled auctions), firstBuy, lastBuy,
--- firstPost, lastSale }. Times are wall-clock seconds (time()), so a flip spanning a logout counts the time away.
+-- firstPost, lastSale, left (its counts when it last left the flip, once added again) }. Times are wall-clock seconds (time()), so a flip spanning a logout counts the time away.
 local HISTORY_KEEP, WEEK = 100, 7 * 86400
 
 function Core.duration(seconds)
@@ -866,9 +908,16 @@ function Core.historySync(hist, fl, now)
       it = { id = l.id, bought = l.bought, posted = l.posted, sold = 0, revenue = 0, returned = 0 }
       rec.items[#rec.items + 1] = it
     end
-    if l.bought > it.bought then it.firstBuy, it.lastBuy = it.firstBuy or now, now end
-    if l.posted > it.posted then it.firstPost = it.firstPost or now end
-    it.n, it.bought, it.spent, it.unknown, it.posted = l.n, l.bought, l.spent, l.unknown, l.posted
+    -- counts under the record's: the item left the flip and was added again, its new line goes on from them (left)
+    local b = it.left or { bought = 0, spent = 0, posted = 0 }
+    if b.bought + l.bought < it.bought or b.posted + l.posted < it.posted then
+      b = { bought = it.bought, spent = it.spent or 0, posted = it.posted, unknown = it.unknown }
+      it.left = b
+    end
+    local bought, posted = b.bought + l.bought, b.posted + l.posted
+    if bought > it.bought then it.firstBuy, it.lastBuy = it.firstBuy or now, now end
+    if posted > it.posted then it.firstPost = it.firstPost or now end
+    it.n, it.bought, it.spent, it.unknown, it.posted = b.bought + l.n, bought, b.spent + l.spent, b.unknown or l.unknown, posted
   end
   if not s then fl.recId = nil end
   historyCheck(rec, now)

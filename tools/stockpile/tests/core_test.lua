@@ -573,6 +573,76 @@ zero.lines[1].toSend = 5
 eq(C.flipNext(zero, none), true, "next at Send with a line to send 0")
 eq(zero.step .. ":" .. zero.lines[1].sent .. "/" .. zero.lines[2].sent, "4:5/0", "nothing to send: nothing counted sent")
 
+-- Add to flip: new items join at Buy, or at Collect, which goes back to Buy; refused from Send on.
+local more = { { id = 1, n = 99, top = 1, target = 1, each = 1 }, { id = 4, n = 3, top = 700, target = 1500, each = 600 } }
+local ad = { lines = {} }
+eq(C.flipAdd(ad, more, none), 0, "add: no flip going on")
+eq(#ad.lines .. ":" .. tostring(ad.step), "0:nil", "add: no flip, nothing started")
+C.flipStart(ad, { { id = 1, n = 10, top = 500 }, { id = 2, n = 5, top = 300 } }, none)
+eq(#C.flipNew(ad, more) .. ":" .. C.flipNew(ad, more)[1].id, "1:4", "add: an item already in the flip is left out")
+eq(C.flipAdd(ad, more, function() return 2 end), 1, "add at Buy")
+eq(ad.step .. ":" .. #ad.lines, "1:3", "add at Buy: the step stays")
+local a4 = ad.lines[3]
+eq(a4.n .. "/" .. a4.max .. "/" .. a4.target .. "/" .. a4.each .. "/" .. a4.held, "3/700/1500/600/2", "add: what Start flip gives")
+eq(ad.lines[1].n .. "/" .. ad.lines[1].max .. "/" .. ad.lines[1].held, "10/500/0", "add: the line already there is untouched")
+C.flipBuy(ad, 1, 10, 5000)
+C.flipBuy(ad, 2, 5, 1000)
+C.flipNext(ad, none)
+eq(ad.step .. ":" .. #ad.lines, "2:2", "done buying: the added line with nothing bought leaves")
+eq(C.flipAdd(ad, { more[1] }, none) .. ":" .. C.flipAdd(ad, {}, none) .. ":" .. ad.step, "0:0:2",
+  "add at Collect, all in the flip or none ticked: the step stays")
+eq(C.flipAdd(ad, more, none) .. ":" .. ad.step, "1:1", "add at Collect, an item that had left: back to Buy")
+eq(ad.lines[1].bought .. "/" .. ad.lines[1].spent, "10/5000", "back to Buy: the bought counts are kept")
+C.flipBuy(ad, 4, 3, 2100)
+C.flipNext(ad, none)
+local adBags = { [1] = 10, [2] = 5, [4] = 3 }
+local function adHave(id) return adBags[id] or 0 end
+C.flipNext(ad, adHave)
+for step = 3, 6 do
+  ad.step = step
+  eq(C.flipAdd(ad, { { id = 7, n = 1, top = 1 } }, none) .. ":" .. ad.step .. ":" .. #ad.lines, "0:" .. step .. ":3", "add: refused past Collect")
+end
+
+-- Back from Send to Collect with part of it mailed, an item added: what was mailed and what is left both stay to send.
+ad.step = 3
+C.flipSent(ad, { { 1, 4 } })
+C.flipBack(ad)
+eq(C.flipAdd(ad, { { id = 5, n = 2, top = 100 } }, none) .. ":" .. ad.step .. ":" .. tostring(ad.back), "1:1:nil", "add after Back from Send")
+C.flipBuy(ad, 5, 2, 200)
+C.flipNext(ad, adHave)
+adBags[1], adBags[5] = 6, 2
+C.flipNext(ad, adHave)
+eq(ad.lines[1].toSend .. "/" .. ad.lines[1].sent .. "/" .. ad.lines[4].toSend, "10/4/2", "partly mailed: the rest in the bags still goes")
+
+-- Added once the alt has seen Receive: its own stock of the new item does not count as received.
+ad.step, ad.base = 2, { [1] = 0, [2] = 0, [4] = 0, [6] = 1 }
+C.flipAdd(ad, { { id = 6, n = 2, top = 100 } }, none)
+eq(ad.base[6], nil, "add: an item that had left takes a new baseline")
+ad.lines[5].bought, ad.lines[5].sent, ad.step = 2, 2, 4
+C.flipReceive(ad, function(id) return id == 6 and 20 or 0 end)
+eq(ad.base[6] .. ":" .. ad.lines[5].received, "20:0", "receive: an added item's baseline is taken on its own")
+C.flipReceive(ad, function(id) return id == 6 and 22 or 0 end)
+eq(ad.lines[5].received, 2, "receive: an added item over its baseline")
+
+-- Next at Collect on the alt: its bags hold what it received, so nothing is counted again.
+local onAlt = { step = 2, lines = { C.listAdd({}, 1, 10, 100), C.listAdd({}, 2, 3, 100) } }
+local oa = onAlt.lines[1]
+oa.bought, oa.toSend, oa.sent, oa.received, onAlt.lines[2].bought = 10, 6, 6, 6, 3
+C.flipNext(onAlt, function(id) return id == 1 and 6 or 0 end, true)
+eq(oa.toSend .. "/" .. onAlt.lines[2].toSend .. ":" .. #onAlt.lines, "6/3:2",
+  "next at Collect on the alt: what was to send stays, a line never counted sends what was bought")
+
+-- Added on the alt: no baseline, taken at the buyer's bags before anything is bought, once.
+local far = { lines = {} }
+C.flipStart(far, { { id = 1, n = 5, top = 100 } }, function() return nil end)
+eq(far.lines[1].held, nil, "held: unset when started or added on the alt")
+C.flipHeld(far, function() return 7 end)
+C.flipHeld(far, function() return 9 end)
+eq(far.lines[1].held, 7, "held: the buyer's bags at the first look, once")
+far.lines[1].held, far.lines[1].bought = nil, 2
+C.flipHeld(far, function() return 9 end)
+eq(far.lines[1].held, nil, "held: never taken once some is bought")
+
 -- A flip saved before the To buy fix: what was bought is the quantity, never less.
 local old = { lines = { C.listAdd({}, 1, 1, 100), C.listAdd({}, 2, 40, 100) } }
 old.lines[1].bought, old.lines[2].bought = 200, 3
@@ -594,6 +664,17 @@ eq(#mojo.list .. ":" .. mojo.low, "0:1", "a buy price that only breaks even befo
 mojo = C.flips({ [5] = { 5490, 40, { { 5490, 40 } } } }, { [5] = { 5495, 100 } }, { sold = 1, pct = 0, gold = 0 },
   function() return 5500, 50 end)
 eq(#mojo.list, 0, "with no minimum profit, a sale that loses the cut is still no flip")
+
+-- How many to sell: a day of sales times a share set by the sale rate.
+for _, c in ipairs({ { 0.5, 100 }, { 0.499, 75 }, { 0.3, 75 }, { 0.299, 50 }, { 0.15, 50 }, { 0.149, 25 }, { 0.05, 25 },
+  { 0.049, 10 }, { 0, 10 } }) do
+  eq(C.sellAdvice(100, c[1], 1000), c[2], "sell advice: the share at rate " .. c[1])
+end
+eq(C.sellAdvice(100, nil, 1000), 50, "sell advice: sale rate unknown, half")
+eq(C.sellAdvice(nil, 0.5, 100), nil, "sell advice: sold per day unknown, none")
+eq(C.sellAdvice(25, 0.01, 100) .. ":" .. C.sellAdvice(24, 0.01, 100), "3:2", "sell advice: to the nearest, half up")
+eq(C.sellAdvice(0.2, 0.01, 100) .. ":" .. C.sellAdvice(0, 0.5, 100), "1:1", "sell advice: at least 1")
+eq(C.sellAdvice(100, 0.5, 12), 12, "sell advice: never more than what is left")
 
 -- Advised resale: the higher of the flip's target and the lowest price that makes the minimum profit after the cut.
 eq(C.advisedSell(5800, 5490, 10), 6357, "break-even after the cut plus 10%, over the target")
@@ -1041,6 +1122,61 @@ local function sellRun(h, id, n, now)
   C.historySync(h, f, now + 10)
   return f
 end
+
+-- Items added to the flip enter its record; one that left with some bought, added again, goes on from its figures.
+local ah = { flips = {} }
+local af = { lines = {} }
+C.flipStart(af, { { id = 1, n = 5, top = 100 }, { id = 2, n = 3, top = 100 } }, function() return 0 end)
+C.historySync(ah, af, 100)
+C.flipBuy(af, 1, 5, 500)
+C.flipBuy(af, 2, 3, 300)
+C.historySync(ah, af, 110)
+C.flipNext(af, function() return 0 end)
+C.historySync(ah, af, 120)
+C.flipAdd(af, { { id = 3, n = 4, top = 50 } }, function() return 0 end)   -- at Collect: back to Buy
+C.historySync(ah, af, 150)
+local arec = ah.flips[1]
+eq(#ah.flips .. ":" .. arec.step .. ":" .. arec.steps[2] .. ":" .. #arec.items, "1:1:30:3", "history: added, Collect's time kept, back at Buy")
+C.flipBuy(af, 3, 4, 200)
+C.historySync(ah, af, 160)
+eq(arec.items[3].n .. ":" .. arec.items[3].bought .. ":" .. arec.items[3].firstBuy, "4:4:160", "history: the added item's purchases")
+C.flipNext(af, function() return 0 end)
+C.flipNext(af, function(id) return id == 2 and 0 or 5 end)   -- item 2 not in the bags: it leaves with 3 bought
+C.flipBack(af)
+C.flipAdd(af, { { id = 2, n = 4, top = 100 } }, function() return 0 end)
+C.historySync(ah, af, 200)
+eq(arec.items[2].n .. ":" .. arec.items[2].bought .. ":" .. arec.items[2].spent, "7:3:300", "history: added again, what it bought is kept")
+C.flipBuy(af, 2, 4, 800)
+C.historySync(ah, af, 210)
+C.historySync(ah, af, 220)
+eq(arec.items[2].bought .. ":" .. arec.items[2].spent .. ":" .. arec.items[2].firstBuy .. ":" .. arec.items[2].lastBuy, "7:1100:110:210",
+  "history: added again, its purchases add up")
+eq(#arec.items, 3, "history: added again, still one item")
+C.flipCancel(af)
+C.historySync(ah, af, 230)
+
+-- Posted then moved to Goods, with a purchase whose price was not read: added again, posts add up, the paid stays unknown.
+C.flipStart(af, { { id = 1, n = 5, top = 100 }, { id = 2, n = 1, top = 100 } }, function() return 0 end)
+C.historySync(ah, af, 290)
+C.flipBuy(af, 1, 5)
+C.flipBuy(af, 2, 1, 100)
+for _ = 1, 4 do C.flipNext(af, function() return 0 end) end
+C.flipPosted(af, 1, 3)
+C.historySync(ah, af, 300)
+C.flipToGoods(af, 1)
+C.historySync(ah, af, 310)
+for _ = 1, 3 do C.flipBack(af) end
+C.flipAdd(af, { { id = 1, n = 2, top = 100 } }, function() return 0 end)
+C.historySync(ah, af, 320)
+local ag = ah.flips[1].items[1]
+eq(ag.bought .. ":" .. ag.posted, "5:3", "history: moved to Goods then added again, its counts are kept")
+C.flipBuy(af, 1, 2, 200)
+C.historySync(ah, af, 330)
+for _ = 1, 4 do C.flipNext(af, function() return 0 end) end
+C.flipPosted(af, 1, 2)
+C.historySync(ah, af, 340)
+eq(ag.bought .. ":" .. ag.posted .. ":" .. ag.firstPost, "7:5:300", "history: added again, its posts add up")
+eq(C.historyItem(ah.flips[1], ag).paid, nil, "history: added again, an unknown paid stays unknown")
 
 -- Two flips posting the same item: a sale goes to the oldest first, each capped at what it posted.
 local two = { flips = {} }

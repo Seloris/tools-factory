@@ -217,6 +217,8 @@ ns.L = {
     .. "Blackwater prices move fast: scan it again later, or loosen the rules above.",
   hintFlip = "Tick the lines to flip, then Start flip. Click a line to search the item at this auction house.\n"
     .. "Flip: Quick sells within a day at home, Good within 3 days, Slow takes longer, Trap is a fake home price.",
+  hintFlipAdd = "Tick lines, then Add to flip, at its Buy or Collect step. Click a line to search the item at this auction "
+    .. "house, point at it for what its Flip word means.",
   hintScan = "Scan records the lowest buyout and quantity listed of every item at the auction house you stand at; scans "
     .. "are shared by all your characters.",
   scanAt = "Scan %s",
@@ -231,6 +233,13 @@ ns.L = {
 
   startFlip = "Start flip (%d)",
   openFlip = "Open flip",
+  addFlip = "Add to flip (%d)",
+  addTip = "Adds the ticked lines to the flip going on. From the Collect step, the flip goes back to Buy, its counts kept.",
+  addNone = "Tick lines to add them to the flip going on.",
+  addAll = "Every ticked item is already in the flip.",
+  addLate = "Too late to add: the flip is past Collect, its goods are on their way.",
+  addDone = "This flip is done: click New flip in the flip window, then Start flip.",
+  addedChat = "Stockpile: %d lines added to the flip.",
   flipTitle = "Flip",
   stepNames = { "1 Buy", "2 Collect", "3 Send", "4 Receive", "5 Sell" },
   noFlipGoing = "No flip going on",
@@ -279,6 +288,8 @@ ns.L = {
   postedTag = "%d posted",
   recapTitle = "Sell %s",
   recapQty = "Quantity",
+  recapSuggested = "Suggested",
+  recapOf = "%d of %d",
   recapLowest = "Lowest now (read just now)",
   recapNone = "none listed now",
   recapPrice = "Your price each (1c under)",
@@ -374,5 +385,6 @@ ns.L = {
   vendorNoneTitle = "Nothing under its vendor price",
   vendorNoneText = "Nothing is listed under its vendor sell price at this auction house. Scan again later.",
   hintVendor = "Scan finds the auctions listed under their vendor sell price. Buy and Buy all buy one auction or one "
-    .. "confirmation per click. Sell bought items sells them at a merchant.",
+    .. "confirmation per click. Click a line to search the item at this auction house. Sell bought items sells them at a "
+    .. "merchant.",
 }

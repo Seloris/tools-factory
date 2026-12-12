@@ -680,7 +680,7 @@ local function newFlipRow(i)
   row.check = CreateFrame("CheckButton", nil, row, "UICheckButtonTemplate")
   row.check:SetSize(22, 22)
   row.check:SetPoint("LEFT", 6, 0)
-  row.check:SetScript("OnClick", function(self)
+  row.check:SetScript("OnClick", function(self)   -- usable during a flip too: Add to flip, or the next one
     if row.r then state.picks[row.r.id] = self:GetChecked() or nil end
     ns.render()
   end)
@@ -725,12 +725,25 @@ rescanButton:Hide()
 local listButton = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")   -- Flip: Start flip, or Open flip during one
 listButton:SetSize(156, 24)
 listButton:SetPoint("RIGHT", rescanButton, "LEFT", -8, 0)
-listButton:SetScript("OnClick", function()
-  if ns.shop.active() then return ns.shop.toggle() end
-  ns.shop.start(Core.picked(Core.sortBy(state.flip.list, db.sort.flip, "desc"), state.picks).rows)
-  wipe(state.picks)
-  ns.render()
-end)
+do   -- a block: the file is at Lua's 200 locals
+  local function useTicked(fn)
+    fn(Core.picked(Core.sortBy(state.flip.list, db.sort.flip, "desc"), state.picks).rows)
+    wipe(state.picks)
+    ns.render()
+  end
+  listButton:SetScript("OnClick", function()
+    if ns.shop.active() then return ns.shop.toggle() end
+    useTicked(ns.shop.start)
+  end)
+  local add = CreateFrame("Button", nil, listButton, "UIPanelButtonTemplate")   -- Add to flip, shown during a flip
+  listButton.add = add
+  add:SetSize(156, 24)
+  add:SetPoint("RIGHT", listButton, "LEFT", -8, 0)
+  add:SetMotionScriptsWhileDisabled(true)
+  add:SetScript("OnEnter", rescanButton:GetScript("OnEnter"))
+  add:SetScript("OnLeave", GameTooltip_Hide)
+  add:SetScript("OnClick", function() useTicked(ns.shop.add) end)
+end
 
 -- Data -----------------------------------------------------------------------
 
@@ -1016,9 +1029,7 @@ local function fillFlipRow(row, r)
   local c = row.cells
   row.r = r
   row.icon:SetTexture(C_Item.GetItemIconByID(r.id))
-  local busy = ns.shop.active()   -- one flip at a time
-  row.check:SetChecked(not busy and state.picks[r.id] == true)
-  row.check:SetEnabled(not busy)
+  row.check:SetChecked(state.picks[r.id] == true)
   c.item:SetText(itemLabel(r.id))
   c.bw:SetText(money(r.buy))
   c.target:SetText(money(r.target) .. (r.capped and L.capTag or ""))
@@ -1327,15 +1338,22 @@ function ns.render()
     local last, rescanning = state.house and scans()[state.house], Scan.rescanning()
     tsmButton:Hide()
     listButton:Show()
-    local busy, ticked = ns.shop.active(), #Core.picked(flip.list, state.picks).rows
-    listButton:SetText(busy and L.openFlip or format(L.startFlip, ticked))
-    listButton:SetEnabled(busy or ticked > 0)
+    local busy, ticked = ns.shop.active(), Core.picked(flip.list, state.picks).rows
+    listButton:SetText(busy and L.openFlip or format(L.startFlip, #ticked))
+    listButton:SetEnabled(busy or #ticked > 0)
+    listButton.add:SetShown(busy)
+    if busy then
+      local n, open, tip = ns.shop.addable(ticked)
+      listButton.add:SetText(format(L.addFlip, n))
+      listButton.add:SetEnabled(open and n > 0)
+      listButton.add.tip = tip
+    end
     rescanButton:Show()
     rescanButton:SetEnabled(rescanning or (last ~= nil and not Scan.running()))
     rescanButton:SetText(rescanning and L.rescanStop or L.rescan)
     rescanButton.tip = (state.house and not last) and L.rescanNone or L.rescanTip
-    hint:SetWidth(f:GetWidth() - 32 - 508)   -- three buttons on the Flip footer
-    hint:SetText(state.flipReady and L.hintFlip or L.hintScan)
+    hint:SetWidth(f:GetWidth() - 32 - (busy and 672 or 508))   -- the Flip footer's buttons: three, four during a flip
+    hint:SetText(state.flipReady and (busy and L.hintFlipAdd or L.hintFlip) or L.hintScan)
     checkButton:SetEnabled(state.house ~= nil and not Scan.running())
     checkButton:SetText((rescanning and not state.depthOf and format(L.rescanningButton, Core.thousands(state.scanned or 0),
       Core.thousands(state.rescanTotal or 0)))
