@@ -301,6 +301,7 @@ ns.L = {
   recapLoss = "Under what you paid: you lose %s after the cut. Advised: %s. Wait, add it to Goods, or post anyway.",
   toGoods = "Add to Goods",
   toGoodsDone = "Stockpile: %s left the flip for Goods, sell over %s.",
+  receivedGoods = "Stockpile: received, now tracked on Goods: %s.",
   recapHelp = "The price is read now, not from a scan. Type another price if you like.",
   postBtn = "Post",
   sellBusy = "Stockpile: wait for the scan to finish, then click Sell again.",

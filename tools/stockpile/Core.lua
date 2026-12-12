@@ -515,7 +515,8 @@ end
 -- A line: { id, n (quantity to buy), max (most to pay each, copper), bought, spent (copper), toSend (what Collect found in
 -- the bags, up to bought), sent (mailed to the alt), received (on the alt), posted }.
 -- The flip (StockpileDB.shopping): { lines, step (1 Buy, 2 Collect, 3 Send, 4 Receive, 5 Sell, 6 done; nil: none), base
--- (the alt's bag counts when it first saw Receive) }; a line also keeps held (the buyer's bags at the start) and unknown
+-- (the alt's bag counts when it first saw Receive), untracked ({ [id] = true }: stopped tracking on Goods since it started) };
+-- a line also keeps held (the buyer's bags at the start) and unknown
 -- (a purchase whose price was not read), each (the profit each the flip computed, after the cut) and live (the price
 -- Sell proposed for it last, the lowest then less the undercut).
 
@@ -726,7 +727,7 @@ function Core.flipPosted(fl, id, n)
 end
 
 -- Cancel flip, and New flip once done: nothing left of it.
-function Core.flipCancel(fl) fl.lines, fl.step, fl.base, fl.back = {}, nil, nil, nil end
+function Core.flipCancel(fl) fl.lines, fl.step, fl.base, fl.back, fl.untracked = {}, nil, nil, nil, nil end
 
 -- The step's lines: { line, a, b }, those still to do first, then the done ones, each in order; got of total for the
 -- card. a, b: bought / to buy, in bags / bought, to send / sent, received / sent, to sell / paid each.
@@ -811,6 +812,32 @@ end
 function Core.goodsFromFlip(e, sell, paid, qty)
   e.sellOver, e.target, e.paid = sell, e.target or qty, paid or e.paid
   if Core.bandError(e.buyUnder, sell, e.target) then e.buyUnder = paid end
+end
+
+-- Goods stopped tracking an item: the flip going on does not bring it back (Core.flipReceived).
+function Core.flipUntrack(fl, id)
+  if not fl.step then return end
+  fl.untracked = fl.untracked or {}
+  fl.untracked[id] = true
+end
+
+-- Receive left for Sell: each item received and not tracked joins items (StockpileDB.items), filled as Add to Goods does
+-- for all that was received, and stays in the flip; one already tracked only keeps the paid each. Returns the ids added.
+function Core.flipReceived(fl, items, pct)
+  local added = {}
+  for _, l in ipairs(fl.lines) do
+    if l.received > 0 then
+      local e, paid = Core.listFind(items, l.id), Core.paidEach(l)
+      if e then
+        e.paid = paid or e.paid
+      elseif not (fl.untracked and fl.untracked[l.id]) then
+        e = { id = l.id }
+        Core.goodsFromFlip(e, Core.advisedSell(l.target, paid, pct), paid, l.received)
+        items[#items + 1], added[#added + 1] = e, l.id
+      end
+    end
+  end
+  return added
 end
 
 -- After the price depth search at the Buy step: each line still to buy whose item now has its depth and is still a flip

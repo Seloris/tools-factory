@@ -277,7 +277,9 @@ end)
 
 -- Done buying or Next, by hand at any step, or New flip once done; Back to the step before.
 mainButton:SetScript("OnClick", function()
-  if db.step == 6 then Core.flipCancel(db) else Core.flipNext(db, have, isAlt()) end
+  local from = db.step
+  if from == 6 then Core.flipCancel(db) else Core.flipNext(db, have, isAlt()) end
+  if from == 4 then ns.trackReceived(db) end
   state.offset, state.sel = 0, nil
   changed()
 end)
@@ -867,6 +869,7 @@ end
 local function receive()
   if db.step == 4 and isAlt() then
     Core.flipReceive(db, have)
+    if db.step == 5 then ns.trackReceived(db) end
     record()
   end
 end

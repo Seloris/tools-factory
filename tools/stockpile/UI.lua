@@ -1714,6 +1714,14 @@ function ns.track(itemID, fill)
   refresh()
 end
 
+-- The flip left Receive for Sell: what was received is tracked, one chat line for the items added.
+function ns.trackReceived(fl)
+  local added = Core.flipReceived(fl, db.items, db.flipRules.pct)
+  for i, id in ipairs(added) do added[i] = select(2, C_Item.GetItemInfo(id)) or itemLabel(id) end
+  if #added > 0 then chat(format(L.receivedGoods, table.concat(added, ", "))) end
+  refresh()
+end
+
 function ns.showTip(owner, r)
   if not r then return end
   GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
@@ -2121,6 +2129,7 @@ local function untrack(r)
   for i, e in ipairs(db.items) do
     if e == r.entry then table.remove(db.items, i) end
   end
+  Core.flipUntrack(db.shopping, r.entry.id)
   chat(format(L.removed, C_Item.GetItemInfo(r.entry.id) or r.entry.id))
   refresh()
 end

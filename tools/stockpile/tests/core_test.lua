@@ -719,6 +719,71 @@ ge = { buyUnder = 6700, target = 5 }
 C.goodsFromFlip(ge, 7000, 5490, 30)
 eq(ge.buyUnder, 5490, "... is replaced by the paid each")
 
+-- Receive left for Sell: what was received is tracked on Goods, and stays in the flip.
+local function num(n) return n and string.format("%d", math.floor(n)) or "nil" end
+local function entry(e) return table.concat({ num(e.sellOver), num(e.buyUnder), num(e.target), num(e.paid) }, "/") end
+local goods = { { id = 2, buyUnder = 100, sellOver = 900, target = 7, paid = 50 } }
+local function bags(n) return function() return n end end
+local rf = { lines = {} }
+C.flipStart(rf, { { id = 1, n = 10, top = 6000, target = 5800 }, { id = 2, n = 5, top = 400, target = 600 }, { id = 3, n = 4, top = 10 } }, bags(0))
+C.flipBuy(rf, 1, 10, 54900)
+C.flipBuy(rf, 2, 5, 1000)
+C.flipBuy(rf, 3, 4, 40)
+C.flipNext(rf, bags(99))
+C.flipNext(rf, bags(99))
+C.flipSent(rf, { { 1, 10 }, { 2, 5 }, { 3, 4 } })
+C.flipReceive(rf, bags(0))
+C.flipReceive(rf, function(id) return ({ 10, 5, 0 })[id] end)
+eq(rf.step, 4, "goods: item 3 not received yet, still at Receive")
+C.listFind(rf.lines, 3).sent = 0   -- nothing of it on its way: 0 received, the step completes without it
+C.flipReceive(rf, bags(0))
+eq(rf.step, 5, "goods: everything sent is received")
+eq(table.concat(C.flipReceived(rf, goods, 10), ","), "1", "goods: only the item not tracked is added, one with 0 received is not")
+eq(#goods .. ":" .. entry(goods[2]), "2:6357/5490/10/5490", "goods: sell over the advised price, buy under the paid each, target what was received")
+eq(entry(goods[1]), "900/100/7/200", "goods: a tracked item keeps its prices and target, its paid each alone follows")
+eq(#rf.lines .. ":" .. C.listFind(rf.lines, 1).received .. ":" .. C.listFind(rf.lines, 1).posted, "3:10:0", "goods: the lines stay to sell")
+
+-- Back then Next: nothing twice, what was edited meanwhile kept; an item received since is added.
+goods[2].sellOver, goods[2].buyUnder, goods[2].target = 9999, 1, 2
+C.flipBack(rf)
+C.listFind(rf.lines, 3).sent = 4
+C.flipNext(rf, bags(0))
+eq(rf.step .. ":" .. table.concat(C.flipReceived(rf, goods, 10), ","), "5:3", "goods: Next again adds only what came since")
+eq(#goods .. ":" .. entry(goods[2]), "3:9999/1/2/5490", "goods: edited prices and target stay")
+eq(entry(goods[3]), "12/10/4/10", "goods: no target kept, break-even plus the rule")
+
+-- Stopped tracking during the flip, before or after Receive: never brought back, unless tracked again by hand.
+C.flipUntrack(rf, 1)
+table.remove(goods, 2)
+C.flipBack(rf)
+C.flipNext(rf, bags(0))
+eq(#C.flipReceived(rf, goods, 10) .. ":" .. #goods, "0:2", "goods: an item removed during the flip stays out")
+C.flipBack(rf); C.flipBack(rf); C.flipBack(rf); C.flipBack(rf)
+C.flipUntrack(rf, 4)   -- removed at Buy, before its line joins the flip
+C.flipAdd(rf, { { id = 4, n = 1, top = 10 }, { id = 5, n = 2, top = 10, target = 50 } }, bags(0))
+C.flipBuy(rf, 4, 1, 10)
+C.flipBuy(rf, 5, 2)
+for _ = 1, 4 do C.flipNext(rf, bags(0)) end
+eq(rf.step .. ":" .. table.concat(C.flipReceived(rf, goods, 10), ","), "5:5", "goods: an item added to the flip midway is added, one removed before Receive is not")
+eq(entry(goods[3]), "50/nil/2/nil", "goods: paid each unknown, the target alone sets Sell over")
+goods[#goods + 1] = { id = 1, paid = 1 }
+eq(#C.flipReceived(rf, goods, 10) .. ":" .. entry(goods[4]), "0:nil/nil/nil/5490", "goods: tracked again by hand, only its paid each is kept")
+
+-- The manual Add to Goods after it: as today, the line leaves, the prices are set again, the target stays.
+local left = C.flipToGoods(rf, 5)
+C.goodsFromFlip(goods[3], 60, nil, left.received)
+eq(tostring((C.listFind(rf.lines, 5))) .. ":" .. entry(goods[3]), "nil:60/nil/2/nil", "goods: Add to Goods still takes the item out")
+
+-- No advised price: tracked without Sell over. A paid each unknown never clears the one kept. A new flip forgets removals.
+local none2 = { step = 5, lines = { { id = 7, received = 3, posted = 0, bought = 3, spent = 0, unknown = true }, { id = 8, received = 1, posted = 0, bought = 1, spent = 0, unknown = true } } }
+goods = { { id = 8, paid = 40 } }
+eq(#C.flipReceived(none2, goods, 10) .. ":" .. entry(goods[2]) .. ":" .. goods[1].paid, "1:nil/nil/3/nil:40", "goods: no advised price, tracked without prices")
+C.flipUntrack(none2, 7)
+C.flipCancel(none2)
+eq(none2.untracked, nil, "goods: the next flip adds it again")
+C.flipUntrack(none2, 7)
+eq(none2.untracked, nil, "goods: removed with no flip going on, nothing to remember")
+
 -- Mail plan: owed = to send - sent, from the bags, whole stacks first in bag order, the rest split, 12 a mail.
 local mail = { C.listAdd({}, 1, 6, 1), C.listAdd({}, 2, 6, 1), C.listAdd({}, 3, 6, 1) }
 mail[1].toSend, mail[2].toSend, mail[3].toSend = 6, 7, 0
