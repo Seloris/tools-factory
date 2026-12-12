@@ -364,7 +364,12 @@ ns.L = {
 
   tabVendor = "Vendor",
   vendorScan = "Scan for vendor profit",
-  vendorReading = "Reading listings %d/%d",
+  vendorReading = "Stop reading listings %d/%d",
+  vendorUnread = "Buy (not read yet)",
+  vendorWait = "Reading its listings...",
+  vendorHeld = "Reading paused while you buy.",
+  vendorLimited = "The game allows 100 searches a minute: reading goes on by itself, you can buy meanwhile.",
+  vendorNoAnswer = "%s: no answer, click Buy to try again.",
   vendorMin = "Minimum profit each",
   colQty = "Qty", colBuyoutEach = "Buyout each", colVendorEach = "Vendor each", colProfitEach = "Profit each",
   colTotalProfit = "Total profit",
@@ -377,14 +382,15 @@ ns.L = {
   vendorBought = "Stockpile: bought %d %s for %s profit at a vendor.",
   vendorGone = "%s: gone, skipped.",
   vendorMerchant = "Stockpile: %d items bought for vendor: sell them from the Vendor tab.",
-  vendorStopped = "Stockpile: vendor scan stopped, %s. Nothing new is listed.",
+  vendorStopped = "Stockpile: vendor reading stopped, %s. The lines stay; Buy reads one not read yet first.",
+  vendorBusy = "Stockpile: the auction house is busy, click Buy again in a few seconds.",
   vendorNoMoney = "Stockpile: not enough gold for this purchase.",
   vendorEmptyTitle = "Scan an auction house for vendor profit",
   vendorEmptyText = "At an auction house, Scan for vendor profit lists the auctions listed under the price a merchant "
     .. "pays for them.",
   vendorNoneTitle = "Nothing under its vendor price",
   vendorNoneText = "Nothing is listed under its vendor sell price at this auction house. Scan again later.",
-  hintVendor = "Scan finds the auctions listed under their vendor sell price. Buy and Buy all buy one auction or one "
-    .. "confirmation per click. Click a line to search the item at this auction house. Sell bought items sells them at a "
-    .. "merchant.",
+  hintVendor = "Scan finds the auctions listed under their vendor sell price, grey until read. Buy and Buy all buy one "
+    .. "auction or one confirmation per click, also during the reading, which waits meanwhile. Click a line to search the "
+    .. "item. Sell bought items sells them at a merchant.",
 }

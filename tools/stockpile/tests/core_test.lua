@@ -1234,17 +1234,67 @@ eq(many.flips[1].id > many.flips[2].id, true, "history: ids stay unique at the s
 -- Vendor: candidates from the browse, lines from the depth, totals, the bought ledger.
 local sells = { [1] = 100, [2] = 50, [3] = 0, [4] = 80 }
 local function sellOf(id) return sells[id] or 0 end
-local keys = C.vendorCandidates({
-  { itemKey = { itemID = 1 }, minPrice = 60 },
-  { itemKey = { itemID = 2 }, minPrice = 50 },
-  { itemKey = { itemID = 3 }, minPrice = 10 },
-  { itemKey = { itemID = 4 }, minPrice = 79 },
-  { itemKey = { itemID = 4, battlePetSpeciesID = 7 }, minPrice = 1 },
+local cands = C.vendorCandidates({
+  { itemKey = { itemID = 4 }, minPrice = 79, totalQuantity = 3 },
+  { itemKey = { itemID = 1 }, minPrice = 60, totalQuantity = 2 },
+  { itemKey = { itemID = 2 }, minPrice = 50, totalQuantity = 1 },
+  { itemKey = { itemID = 3 }, minPrice = 10, totalQuantity = 1 },
+  { itemKey = { itemID = 4, battlePetSpeciesID = 7 }, minPrice = 1, totalQuantity = 1 },
+  { itemKey = { itemID = 2, itemSuffix = 5 }, minPrice = 40, totalQuantity = 50 },
 }, sellOf, 1)
-eq(#keys .. ":" .. keys[1].itemID .. ":" .. keys[2].itemID, "2:1:4", "vendor: equal, no sell price and pets left out")
+eq(#cands .. ":" .. cands[1].id .. ":" .. cands[2].id .. ":" .. cands[3].id, "3:2:1:4",
+  "vendor: equal, no sell price and pets left out, the biggest profit possible first")
+eq(cands[1].key.itemSuffix .. ":" .. cands[1].low .. ":" .. cands[1].listed, "5:40:50", "vendor: a candidate keeps its row")
 eq(#C.vendorCandidates({ { itemKey = { itemID = 4 }, minPrice = 79 } }, sellOf, 2), 0, "vendor: under the minimum left out")
+eq(#C.vendorCandidates({ { itemKey = { itemID = 4 }, minPrice = 78 } }, sellOf, 2), 1, "vendor: just at the minimum kept")
 eq(#C.vendorCandidates({ { minPrice = 5 }, { itemKey = { itemID = 1 } } }, sellOf, 1), 0,
   "vendor: a row with no item key or no lowest buyout left out")
+
+-- Vendor: lines at once from the browse, then from each item's listings as they are read.
+local early = C.vendorLines(cands, 1)
+eq(#early .. ":" .. early[1].id .. ":" .. early[1].n .. ":" .. early[1].cost .. ":" .. early[1].total, "3:2:50:2000:500",
+  "vendor: not read yet, a line at its lowest and whole quantity")
+eq(early[1].unread, true, "vendor: not read yet, marked")
+eq(C.vendorReady(early[1], nil, false), false, "vendor: a line not read is never bought at once")
+eq(C.vendorReady(early[1], early[1].item, false), false, "vendor: nor when asked and left without an answer")
+eq(#C.vendorLines(cands, 11), 1, "vendor: the minimum filters the lines not read too")
+local asked = cands[1]
+asked.rank = early[1].total
+asked.unread, asked.auctions = nil, { { 49, 1, 701, 49 }, { 45, 1, 702, 45 }, { 50, 1, 703, 50 }, { 60, 1, 704, 60 } }
+local read = C.vendorLines(cands, 1)
+eq(#read .. ":" .. read[1].auctionID .. ":" .. read[2].auctionID, "4:702:701",
+  "vendor: read, only its auctions under the vendor price, where the line asked for was")
+eq(C.vendorReady(read[1], asked, false), true, "vendor: read and asked, the next click buys")
+eq(C.vendorReady(read[3], asked, false), false, "vendor: another line is not bought by a click meant for the one asked")
+eq(C.vendorReady(read[1], nil, false), true, "vendor: read, nothing else asked: one click buys")
+eq(C.vendorReady(read[1], nil, true), false, "vendor: no line is bought while a reading moves them")
+eq(C.vendorReady(read[1], nil, false, 0.4), false, "vendor: nor when it has just taken another line's row")
+eq(C.vendorReady(read[1], nil, false, 0.5), true, "vendor: settled in its row, one click buys")
+asked.rank = nil
+eq(C.vendorLines(cands, 1)[1].id, 1, "vendor: let go, the order is by total profit again")
+asked.auctions = {}
+eq(#C.vendorLines(cands, 1), 2, "vendor: read with nothing left, no line")
+cands[2].gone = true
+eq(#C.vendorLines(cands, 1), 1, "vendor: a line not read leaves the list when gone")
+
+-- Depth searches: the order, the click's item first, the game's limit.
+local function all() return true end
+local want = { "a", "b", "c", "d" }
+eq(C.searchNext(want, 0, nil, all), "a", "search: in order")
+eq(C.searchNext(want, 1, "d", all) .. table.concat(want), "dadbc", "search: the item asked goes first, the order kept")
+eq(C.searchNext(want, 1, "d", all) .. table.concat(want), "dadbc", "search: asked again, unchanged")
+eq(C.searchNext(want, 2, "a", all) .. table.concat(want), "aadabc", "search: no answer, then asked: searched again")
+eq(C.searchNext(want, 3, nil, function(id) return id == "c" end) .. table.concat(want), "cadacb",
+  "search: the first item the game knows")
+eq(C.searchNext(want, 3, nil, function() return false end), "c", "search: none known, the next one")
+eq(C.searchNext(want, 5, nil, all), nil, "search: all searched")
+eq(C.searchNext(want, 5, "a", all), "a", "search: all searched, the item asked is still searched")
+local times = { 0, 1 }
+for i = 3, 90 do times[i] = 10 end
+eq(C.searchWait({}, 5, 10), 0, "search: none sent, no wait")
+eq(C.searchWait(times, 20, 10), 40, "search: 90 in the minute, the next waits for the oldest to leave it")
+eq(C.searchWait(times, 20, 0), 0, "search: what is kept for a click goes at once")
+eq(C.searchWait(times, 60, 10) .. ":" .. #times, "0:89", "search: out of the minute, no wait")
 
 local found = {
   { id = 1, vendor = 100, levels = { { 99, 10 }, { 60, 5 }, { 100, 3 } } },
@@ -1265,6 +1315,7 @@ eq(C.vendorQuoteOk(lines[1], 1290, 1), true, "vendor: a quote at the listed cost
 eq(C.vendorQuoteOk(lines[1], 1291, 1), false, "vendor: a quote above the listed cost refused, even if it still pays")
 eq(C.vendorQuoteOk(lines[1], 1290, 15), false, "vendor: a quote under the minimum no longer pays")
 eq(C.vendorQuoteOk(lines[1], nil, 1), false, "vendor: no quote, no purchase")
+eq(C.vendorQuoteOk({ n = 2, cost = 300, vendor = 100 }, 200, 1), false, "vendor: never at the vendor price")
 
 local totals = { spent = 0, profit = 0 }
 eq(C.vendorBought(totals, lines[2], 50), 30, "vendor: profit of a purchase")

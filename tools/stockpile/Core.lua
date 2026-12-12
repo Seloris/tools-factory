@@ -393,6 +393,31 @@ function Core.rescanMerge(items, ids, rows)
   return n
 end
 
+-- The game answers no more than SEARCH_MAX item searches in SEARCH_WINDOW seconds (TradeSkillMaster keeps to it on this
+-- client too) and drops the others: the seconds to wait before one more, keeping some of them for a click. times: when
+-- each was sent, oldest first, those out of the window dropped here.
+local SEARCH_MAX, SEARCH_WINDOW = 100, 60
+function Core.searchWait(times, now, keep)
+  while times[1] and now - times[1] >= SEARCH_WINDOW do table.remove(times, 1) end
+  local oldest = times[#times - (SEARCH_MAX - keep) + 1]
+  return oldest and oldest + SEARCH_WINDOW - now or 0
+end
+
+-- The item a depth search reads next, brought to wanted[done + 1]: first (asked by a click, searched again when its last
+-- search got no answer), else the first the game knows (known(id)), else the next one.
+function Core.searchNext(wanted, done, first, known)
+  local at = done + 1
+  for i = done + 1, #wanted do
+    if first and wanted[i] == first or not first and known(wanted[i]) then at = i; break end
+  end
+  if first and wanted[at] ~= first then
+    table.insert(wanted, at, first)
+  elseif at > done + 1 then
+    table.insert(wanted, done + 1, (table.remove(wanted, at)))
+  end
+  return wanted[done + 1]
+end
+
 -- "scanned 25 min ago", and whether the scan is old.
 function Core.scanAge(seconds)
   local L, m = ns.L, floor(seconds / 60)
@@ -996,36 +1021,47 @@ end
 
 local function pays(each, vendor, minEach) return each < vendor and vendor - each >= minEach end
 
--- A vendor scan's candidates: the item keys of the browse rows (pets left out) whose lowest buyout pays;
+-- A vendor scan's candidates: the browse rows (pets left out) whose lowest buyout pays, as found items not read yet, the
+-- biggest profit possible first: no listing is cheaper than the lowest, so none can make more than it does, each or in all;
 -- sellOf(itemID): the price a merchant pays, 0 for none.
 function Core.vendorCandidates(rows, sellOf, minEach)
-  local keys = {}
+  local found = {}
   for _, row in ipairs(rows) do
     local key, p = row.itemKey, row.minPrice
     if key and (key.battlePetSpeciesID or 0) == 0 and p and p > 0 and pays(p, sellOf(key.itemID), minEach) then
-      keys[#keys + 1] = key
+      found[#found + 1] = { id = key.itemID, key = key, vendor = sellOf(key.itemID), low = p,
+        listed = max(1, row.totalQuantity or 1), unread = true }
     end
   end
-  return keys
+  table.sort(found, function(a, b) return (a.vendor - a.low) * a.listed > (b.vendor - b.low) * b.listed end)
+  return found
 end
 
 -- found: { { id, vendor, levels = { { price each, quantity } }, auctions = { { price each, quantity, auctionID, buyout } } } },
--- auctions for an item sold by auction, levels for a commodity. One line per auction that pays, one per commodity adding
--- up its levels that pay (the game sells a commodity's cheapest units first, and the levels that pay are the cheapest),
--- none gone (src.gone; a commodity's src is its item); each is the average a commodity line costs; biggest total profit first.
-local function vendorLine(id, src, n, cost, vendor, auctionID)
-  return { id = id, src = src, n = n, cost = cost, each = cost / n, vendor = vendor, profit = vendor - cost / n,
-    total = vendor * n - cost, auctionID = auctionID }
+-- auctions for an item sold by auction, levels for a commodity; not read yet (unread), low and listed, its lowest buyout
+-- and whole quantity. One line per auction that pays, one per commodity adding up its levels that pay (the game sells a
+-- commodity's cheapest units first, and the levels that pay are the cheapest), one per item not read, at its most;
+-- none gone (src.gone; a commodity's src is its item); each is the average a commodity line costs; biggest total profit
+-- first, the lines of an item with a rank (the one a click asked for) no lower than that total: they stay where it was.
+local function vendorLine(it, src, n, cost, auctionID)
+  local total = it.vendor * n - cost
+  return { id = it.id, item = it, src = src, n = n, cost = cost, each = cost / n, vendor = it.vendor,
+    profit = it.vendor - cost / n, total = total, rank = max(total, it.rank or total), auctionID = auctionID,
+    unread = it.unread }
 end
 
 function Core.vendorLines(found, minEach)
   local lines = {}
   for _, it in ipairs(found) do
     local vendor = it.vendor or 0
-    if it.auctions then
+    if it.unread then
+      if not it.gone and pays(it.low, vendor, minEach) then
+        lines[#lines + 1] = vendorLine(it, it, it.listed, it.low * it.listed)
+      end
+    elseif it.auctions then
       for _, a in ipairs(it.auctions) do
         if not a.gone and pays(a[1], vendor, minEach) then
-          lines[#lines + 1] = vendorLine(it.id, a, a[2], a[4] or a[1] * a[2], vendor, a[3])
+          lines[#lines + 1] = vendorLine(it, a, a[2], a[4] or a[1] * a[2], a[3])
         end
       end
     elseif not it.gone then
@@ -1033,11 +1069,22 @@ function Core.vendorLines(found, minEach)
       for _, l in ipairs(it.levels or {}) do
         if pays(l[1], vendor, minEach) then n, cost = n + l[2], cost + l[1] * l[2] end
       end
-      if n > 0 then lines[#lines + 1] = vendorLine(it.id, it, n, cost, vendor) end
+      if n > 0 then lines[#lines + 1] = vendorLine(it, it, n, cost) end
     end
   end
-  table.sort(lines, function(a, b) return a.total > b.total end)
+  table.sort(lines, function(a, b)
+    if a.rank ~= b.rank then return a.rank > b.rank end
+    return a.total > b.total
+  end)
   return lines
+end
+
+-- A Buy click may buy the line at once: its listings are read, no reading moves the lines under the pointer, no other
+-- item was asked for by the click before, and its row has shown it for CLICK_SETTLED seconds (shown, nil for Buy all,
+-- which names no row): a click sent as another line took the row was meant for the one before.
+local CLICK_SETTLED = 0.5
+function Core.vendorReady(line, asked, reading, shown)
+  return not line.unread and not reading and (asked == nil or asked == line.item) and (shown or CLICK_SETTLED) >= CLICK_SETTLED
 end
 
 -- A commodity's quote (its total for the line's quantity) is no more than the line's listed cost, and still pays.

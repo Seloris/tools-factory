@@ -1419,6 +1419,9 @@ function ns.scan(after) scanHouse(nil, after) end
 -- The percent of the house's scan going on, nil when unknown.
 function ns.scanPct() return Scan.running() and state.scanning and scanPct(state.scanning) end
 
+-- A search that is no house's scan: no house card shows it.
+function ns.notScanning() state.scanning, state.depthOf = nil, nil end
+
 -- Rescan searches the items of the house's last scan, a batch at a time; clicked while it runs, it stops it.
 function ns.rescan()
   if Scan.rescanning() then return Scan.stop(L.stopByYou) end
