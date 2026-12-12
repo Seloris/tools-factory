@@ -13,6 +13,19 @@ Core.CUT = CUT
 local floor, max, min, format = math.floor, math.max, math.min, string.format
 local GOLD, SILVER, COPPER = "|cffffd100g|r", "|cffc8c8d0s|r", "|cffe8954cc|r"
 
+-- fn behind a burst of events: however many calls, it runs at most once every seconds, after the first (after: C_Timer.After).
+function Core.soon(after, seconds, fn)
+  local queued
+  return function()
+    if queued then return end
+    queued = true
+    after(seconds, function()
+      queued = nil
+      fn()
+    end)
+  end
+end
+
 local function thousands(n)
   local s = format("%d", n):reverse():gsub("(%d%d%d)", "%1,"):reverse()
   return (s:gsub("^,", ""))

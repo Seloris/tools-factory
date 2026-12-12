@@ -828,6 +828,8 @@ function shop.render()
   end
 end
 
+local infoReceived = Core.soon(C_Timer.After, 0.1, shop.render)   -- at most once every 0.1 s, as UI.lua's
+
 -- The flip history follows every change of the flip: its steps' times, purchases, posts, its end.
 local function record() Core.historySync(hist, db, time()) end
 
@@ -1153,7 +1155,7 @@ events:SetScript("OnEvent", function(_, event, a1, a2)
     commodityTotal, lastItemKey = nil, nil
     recap:Hide()
     C_Timer.After(0, shop.render)
-  else
-    shop.render()
+  elseif event == "GET_ITEM_INFO_RECEIVED" then
+    infoReceived()
   end
 end)

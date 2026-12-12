@@ -1607,4 +1607,23 @@ eq(C.sales(nil, 0.449), "— (0.45)", "sales: no sold per day")
 eq(C.sales(0, 0), "0.0 (0.00)", "sales: none sold is a figure")
 eq(C.sales(nil, nil), "—", "sales: neither")
 
+-- Events drawn at most once every 0.1 s (Core.soon): the calls meanwhile share one run, the next one after it waits again.
+do
+  local timers, drawn = {}, 0
+  local soon = C.soon(function(seconds, fn) timers[#timers + 1] = { seconds, fn } end, 0.1, function() drawn = drawn + 1 end)
+  for _ = 1, 7000 do soon() end
+  eq(#timers .. ":" .. timers[1][1] .. ":" .. drawn, "1:0.1:0", "the calls of one delay wait on one timer")
+  timers[1][2]()
+  eq(drawn, 1, "then runs once")
+  soon()
+  eq(#timers, 2, "a later call runs again")
+  local again = 0
+  local failing = C.soon(function(_, fn) timers[#timers + 1] = { 0, fn } end, 0.1, function() again = again + 1; error("draw") end)
+  failing()
+  pcall(timers[#timers][2])
+  failing()
+  pcall(timers[#timers][2])
+  eq(again, 2, "a draw that fails does not stop the next ones")
+end
+
 print(string.format("%d core assertions passed", count))

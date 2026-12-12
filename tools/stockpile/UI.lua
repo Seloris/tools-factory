@@ -1498,6 +1498,9 @@ function ns.render()
   hint:SetWidth(f:GetWidth() - 32 - 344)
 end
 
+-- Items' data received: drawn at most once every 0.1 s, as a vendor scan asks for the whole house's, thousands of events.
+ns.infoReceived = Core.soon(C_Timer.After, 0.1, ns.render)
+
 local function refresh()
   if not db or not f:IsShown() then return end
   compute()
@@ -2454,7 +2457,7 @@ events:SetScript("OnEvent", function(_, event, arg)
     db.window = db.window or {}   -- the window's size and place: { size = { w, h }, point = { point, relativePoint, x, y } }
     applyLayout()
   elseif event == "GET_ITEM_INFO_RECEIVED" then
-    ns.render()
+    ns.infoReceived()
   elseif event == "AUCTION_HOUSE_CLOSED" then
     state.house, state.read, state.pending = nil, nil, {}
     if postDlg:IsShown() then closeEditor() end   -- nothing to post to any more
