@@ -447,9 +447,9 @@ end
 qtyBox:SetScript("OnTextChanged", updateRecap)
 priceBox:SetScript("OnTextChanged", updateRecap)
 
--- lowest: read just now at this auction house, nil when nothing is listed (the price is then typed). goods: a Goods
--- line sold by hand ({ id, left, paid }) instead of the flip's line, the recap then over the main window.
-local function openRecap(line, lowest, goods)
+-- p: Core.sellPrice's, empty without any price (it is then typed). goods: a Goods line sold by hand ({ id, left, paid })
+-- instead of the flip's line, the recap then over the main window.
+local function openRecap(line, p, goods)
   recap.line, recap.goods = line, goods
   local id, left = recapItem()
   local anchor = goods and SeloStockpileFrame or w
@@ -466,9 +466,12 @@ local function openRecap(line, lowest, goods)
   kv.avg.v:SetText(avg and money(avg) or DASH)
   local advice = Core.sellAdvice(sold, rate, left)
   kv.suggested.v:SetText(advice and format(L.recapOf, advice, left) or DASH)
-  kv.lowest.v:SetText(lowest and money(lowest) or GREY .. L.recapNone .. "|r")
+  kv.lowest.k:SetText(p.age and format(L.confirmScan, ns.houseName(ns.house()), (Core.scanAge(p.age)))
+    or L[p.source or "recapLowest"])
+  kv.lowest.v:SetText(p.lowest and money(p.lowest) or GREY .. L.recapNone .. "|r")
+  recapHelp:SetText(p.lowest and not p.source and L.recapHelp or L.recapHelpNotLive)
   qtyBox:SetText(format("%d", advice or left))
-  priceBox:SetText(lowest and Core.moneyText(Core.undercut(lowest)) or "")
+  priceBox:SetText(p.price and Core.moneyText(p.price) or "")
   recap:Show()
   updateRecap()
 end
@@ -512,6 +515,16 @@ local function auctionCreated()
   changed()
 end
 
+-- A scan of house (UI.lua), or a post's search of one item (only) written into it: a recap open on an older price closes,
+-- and at the faction house of the flip's sale, its lines follow.
+local function home() return GetRealmName() .. " " .. faction() end
+function shop.scanned(house, items, stats, only)
+  if recap:IsShown() and (not only or only == recapItem()) then recap:Hide() end
+  if house ~= faction() or db.home ~= home() then return end
+  Core.flipRetarget(db, items, stats, StockpileDB.flipRules.pct)
+  shop.render()
+end
+
 -- Sell reads the lowest price at this auction house now, then opens the recap.
 function shop.sell(line)
   if not line or state.reading then return end
@@ -519,12 +532,13 @@ function shop.sell(line)
   recap:Hide()
   state.reading = line.id
   shop.render()
-  ns.lowestNow(line.id, function(lowest, stopped)
+  ns.lowestNow(line.id, function(p)
     state.reading = nil
-    if not stopped and db.step == 5 and atFactionHouse() and Core.listFind(db.lines, line.id) then
-      -- Profit each then follows the price proposed, the lowest now less the undercut; none listed: back to the flip's
-      line.live = lowest and Core.undercut(lowest) or nil
-      openRecap(line, lowest)
+    if p and db.step == 5 and atFactionHouse() and Core.listFind(db.lines, line.id) then
+      -- Profit each then follows the price proposed; none: back to the flip's
+      line.live = p.price
+      if have(line.id) > 0 then db.home = db.home or home() end   -- a flip started before it was kept: its seller
+      openRecap(line, p)
     end
     shop.render()
   end)
@@ -537,10 +551,10 @@ function shop.sellGoods(id, left, paid)
   recap:Hide()
   state.reading = id
   shop.render()
-  ns.lowestNow(id, function(lowest, stopped)
+  ns.lowestNow(id, function(p)
     state.reading = nil
-    if not stopped and ns.house() and SeloStockpileFrame:IsShown() then
-      openRecap(nil, lowest, { id = id, left = left, paid = paid })
+    if p and ns.house() and SeloStockpileFrame:IsShown() then
+      openRecap(nil, p, { id = id, left = left, paid = paid })
     end
     shop.render()
   end)
@@ -845,6 +859,7 @@ function shop.open() w:Show() end
 -- Start flip: the ticked flips, each with the quantity Flip suggests and its dearest listing that pays as the most each.
 function shop.start(picked)
   if not (db and Core.flipStart(db, picked, heldNow)) then return end
+  db.home = home()
   state.offset, state.sel = 0, nil
   w:Show()
   changed()

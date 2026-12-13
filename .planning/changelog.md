@@ -2,6 +2,9 @@
 
 What changed in the application, for someone who reads no spec. One entry per piece of work that reaches the base branch, written by the work's last commit; never edited afterwards. Newest day first, newest entry first under its day. Format: `- {Added|Changed|Fixed} — {one or two sentences from the user's side: what they can now see or do}.`, then ` ([blueprint](blueprints/{file}))` for a blueprint's work.
 
+## 2026-12-13
+- Fixed — A Stockpile flip going on now follows your last scan of the faction's auction house: its sell price, profit, most to pay and advised resale price are no longer frozen at what they were when the flip started. Selling, from Goods or from a flip, still reads the price live when you click Sell; when nothing can be read, because no one else lists the item or the search fails, it now proposes the price of your last scan of that auction house, else TradeSkillMaster's, and says which one it is.
+
 ## 2026-12-12
 - Fixed — After a scan of your faction's auction house (Flip or Vendor tab), Stockpile's Deals and Goods show the prices it just read instead of TradeSkillMaster's older ones, so a cheap item already bought out is no longer offered as a buy deal.
 - Fixed — Stockpile no longer freezes the game when a vendor scan ends: the lines show without redrawing the window for every item of the auction house.

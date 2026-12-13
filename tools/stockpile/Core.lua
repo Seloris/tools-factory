@@ -542,6 +542,18 @@ function Core.currentLowest(scan, id, now, loaded, tsmLowest)
   return tsmLowest, "srcTsmMin"
 end
 
+-- What Sell proposes, 1 copper under lowest: live, the lowest others list now (no source), else, when nothing was read,
+-- what price now takes, of scan, the house of the sale's: its lowest, TSM's min buyout or TSM's market value. { lowest,
+-- price, source (a key of ns.L), age (of the scan's price) }, empty when none has a price.
+function Core.sellPrice(live, scan, id, now, loaded, tsmLowest, market)
+  if live then return { lowest = live, price = Core.undercut(live) } end
+  local lowest, source = Core.currentLowest(scan, id, now, loaded, tsmLowest)
+  if not lowest then lowest, source = market, "srcTsmMarket" end
+  if not lowest then return {} end
+  return { lowest = lowest, price = Core.undercut(lowest), source = source,
+    age = source == "srcScan" and now - (scan.items[id][4] or scan.time) or nil }
+end
+
 function Core.perDay(n)
   if n < 10 then return format("%.1f", floor(n * 10 + 0.5) / 10) end
   return format("%d", floor(n + 0.5))
@@ -568,6 +580,12 @@ function Core.ruleValue(key, text)
   if v and v >= 0 then return v end
 end
 
+-- The target sell price, and its cap: the faction house's lowest buyout, at most FLIP_CAP times the average sale price.
+local function flipTarget(lowest, avg)
+  local cap = floor(avg * FLIP_CAP)
+  return min(lowest, cap), cap
+end
+
 -- bw, home: folded scans; rules: sold (per day), pct (profit each, of the Blackwater price), gold (copper, on the line);
 -- stats(itemID): average sale price, sold per day and sale rate, nil when unknown.
 -- Every Blackwater item lands in one place: a flip, dear (not cheaper than the target), slow or low (profit too low).
@@ -583,8 +601,7 @@ function Core.flips(bw, home, rules, stats)
       if not (avg and sold) or sold < rules.sold then
         t.slow = t.slow + 1
       else
-        local cap = floor(avg * FLIP_CAP)
-        local target = min(h[1], cap)
+        local target, cap = flipTarget(h[1], avg)
         local days = max(1, floor(sold * FLIP_DAYS))
         if buy >= target then
           t.dear = t.dear + 1
@@ -636,8 +653,9 @@ end
 -- The flip (StockpileDB.shopping): { lines, step (1 Buy, 2 Collect, 3 Send, 4 Receive, 5 Sell, 6 done; nil: none), base
 -- (the alt's bag counts when it first saw Receive), untracked ({ [id] = true }: stopped tracking on Goods since it started) };
 -- a line also keeps held (the buyer's bags at the start) and unknown
--- (a purchase whose price was not read), each (the profit each the flip computed, after the cut) and live (the price
--- Sell proposed for it last, the lowest then less the undercut).
+-- (a purchase whose price was not read), target (the target sell price) and each (the profit each the flip computed, after
+-- the cut), both following the faction house's last scan (Core.flipRetarget), and live (the price Sell proposed for it
+-- since). home: the realm and faction the flip sells at (nil: started before it was kept, and nothing sold since).
 
 function Core.listFind(lines, id)
   for i, line in ipairs(lines) do
@@ -717,6 +735,21 @@ function Core.flipAdd(fl, rows, have)
   end
   if #new > 0 then fl.step, fl.back = 1, nil end
   return #new
+end
+
+-- A newer scan of the faction house (items): each line it lists takes its target sell price from it, its profit each too,
+-- in place of a price Sell read before; one all posted, or without an average sale price (stats), stays as it is. Still to
+-- buy, its most to pay each comes down to what makes pct percent at that target; only a price depth read raises it.
+function Core.flipRetarget(fl, items, stats, pct)
+  for _, l in ipairs(fl.lines) do
+    local it, avg = items[l.id], stats(l.id)
+    if it and avg and (l.received == 0 or l.posted < l.received) then
+      local target = flipTarget(it[1], avg)
+      if l.each and l.target then l.each = l.each + (target - l.target) * CUT end
+      l.target, l.live = target, nil
+      if fl.step <= 2 and not Core.listDone(l) then l.max = min(l.max, floor(target * CUT * 100 / (100 + pct))) end
+    end
+  end
 end
 
 -- One flip at a time: false while one goes on, or with nothing ticked.
@@ -972,7 +1005,7 @@ function Core.listResize(lines, flips)
       if not r then line.n, gone = line.bought, gone + 1
       elseif not r.blind then
         line.n = min(line.bought + r.n, max(line.bought, r.days))
-        line.max, line.each, sized = r.top, r.each, sized + 1
+        line.max, line.each, line.target, sized = r.top, r.each, r.target, sized + 1
       end
     end
   end

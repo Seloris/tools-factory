@@ -1127,6 +1127,82 @@ eq(C.flipProfit(dear.lines), 10 * (1000 * C.CUT - 1100), "regression: the expect
 dl.live = 1200
 eq(C.profitEach(dl), 1200 * C.CUT - 1100, "the live price at Sell still wins")
 
+-- A newer scan of the faction house: each line it lists takes its target sell price from it.
+do
+  local fl = { lines = {} }
+  C.flipStart(fl, { { id = 1, n = 10, top = 500, target = 1000, each = 450 }, { id = 2, n = 1, top = 500, target = 1000, each = 450 },
+    { id = 3, n = 1, top = 500, target = 1000, each = 450 }, { id = 4, n = 1, top = 500 } }, function() return 0 end)
+  local a, b, c, old = fl.lines[1], fl.lines[2], fl.lines[3], fl.lines[4]
+  local function stats(id) if id ~= 3 then return 1000, 5, 0.4 end end
+  local function scan(items) C.flipRetarget(fl, items, stats, 10) end
+  scan({ [1] = { 800, 4 }, [3] = { 800, 4 }, [4] = { 800, 4 } })
+  eq(a.target, 800, "regression: a newer scan lowers the target of a flip going on")
+  eq(C.profitEach(a), 450 - 200 * C.CUT, "nothing bought: the flip's profit each follows the new target")
+  eq(b.target, 1000, "not listed in the scan: the target stays")
+  eq(c.target, 1000, "no average sale price (TSM missing): the target stays")
+  eq(old.target, 800, "a line saved without a target gets one")
+  eq(old.each, nil, "and no profit each made up")
+  scan({ [1] = { 800, 4 } })
+  eq(C.profitEach(a), 450 - 200 * C.CUT, "the same scan again: nothing moves")
+  C.flipBuy(fl, 1, 10, 10 * 600)
+  scan({ [1] = { 5000, 4 } })
+  eq(a.target, 1200, "an overpriced listing: capped at the average sale price + 20%")
+  eq(C.profitEach(a), 1200 * C.CUT - 600, "bought: the profit each at the new target")
+  eq(C.advisedSell(a.target, C.paidEach(a), 10), 1200, "the advised resale price too")
+  a.live, b.live, a.received, a.posted = 1500, 900, 10, 4
+  scan({ [1] = { 1100, 4 } })
+  eq(a.live, nil, "the scan is newer than the price Sell read")
+  eq(C.profitEach(a), 1100 * C.CUT - 600, "left to sell: at the scan's price")
+  eq(b.live, 900, "not listed in the scan: the price Sell read stays")
+  a.live, a.posted = 1099, 10
+  scan({ [1] = { 700, 4 } })
+  eq(a.live .. " " .. a.target, "1099 1100", "all posted: the line keeps the price it was posted at")
+  C.listResize({ b }, { { id = 2, n = 1, top = 500, each = 260, target = 800, days = 15 } })
+  eq(b.target, 800, "sized at Buy: the target its profit each comes from")
+end
+
+-- A lower target while buying: the most to pay each comes down with it, so that no line asks to buy what no longer pays.
+do
+  local fl = { lines = {} }
+  C.flipStart(fl, { { id = 1, n = 10, top = 850, target = 1000, each = 100 } }, function() return 0 end)
+  local l = fl.lines[1]
+  local function scan(lowest) C.flipRetarget(fl, { [1] = { lowest, 4 } }, function() return 1000, 5, 0.4 end, 10) end
+  scan(900)
+  eq(l.max, 777, "the dearest that still makes 10% after the cut at 9s")
+  eq((900 * C.CUT - l.max) * 100 >= 10 * l.max, true, "and it does")
+  scan(1100)
+  eq(l.max, 777, "a higher target: only a price depth read raises it")
+  fl.step = 3
+  scan(500)
+  eq(l.max, 777, "no longer buying: the most paid each stays, it stands for a paid each not read")
+  fl.step, l.bought = 1, 10
+  scan(500)
+  eq(l.max, 777, "all bought: it stays too")
+end
+
+-- Sell's price: the live lowest, else what price now takes of the house of the sale; 1 copper under, whichever it is.
+do
+  local T = 1000000
+  local scan = { time = T - 600, full = T - 600, items = { [5] = { 900, 3 }, [6] = { 1, 3 } } }
+  local function sell(live, s, id, loaded, low, market)
+    local p = C.sellPrice(live, s, id or 5, T, loaded or T - 3600, low, market)
+    return string.format("%s %s %s %s", tostring(p.lowest), tostring(p.price), tostring(p.source), tostring(p.age))
+  end
+  eq(sell(800, scan, 5, nil, 700, 600), "800 799 nil nil", "listed by others now: that price, whatever the scan and TSM say")
+  eq(sell(nil, scan, 5, nil, 700, 600), "900 899 srcScan 600", "nothing read: the scan's, with its age")
+  eq(sell(nil, scan, 6), "1 1 srcScan 600", "never under 1 copper")
+  eq(sell(nil, scan, 7, nil, 700, 600), "600 599 srcTsmMarket nil", "not listed in a fresh scan: TSM's market value")
+  eq(sell(nil, nil, 5, nil, 700, 600), "700 699 srcTsmMin nil", "house never scanned: TSM's min buyout")
+  eq(sell(nil, nil, 5, nil, nil, 600), "600 599 srcTsmMarket nil", "no min buyout either: TSM's market value")
+  eq(sell(nil, nil), "nil nil nil nil", "no price anywhere: empty, typed by hand")
+  eq(sell(nil, { time = T - 7200, items = { [5] = { 900, 3, {}, T - 60 } } }, 5, T), "900 899 srcLive nil",
+    "read live since an old scan: called a live search")
+  eq(sell(nil, { time = T - 7200, items = { [5] = { 900, 3, {}, T - 1200 } } }, 5, T), "900 899 srcScan 1200",
+    "read live 20 min ago: the age is that read's")
+  scan.time = T - 7200
+  eq(sell(nil, scan, 5, T, 700, 600), "700 699 srcTsmMin nil", "an old scan from before the last /reload: TSM's min buyout")
+end
+
 -- Goods Sell, not in the bags: where the goods are, in that order, the empty places left out.
 local where = C.whereHeld({ bank = 3, mail = 0, alts = 5, warbank = 2, posted = 4 })
 eq(#where, 4, "four places hold some, the mail none")

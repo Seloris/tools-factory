@@ -865,6 +865,7 @@ state.pending = {}
 local function queryOwned() if state.house then C_AuctionHouse.QueryOwnedAuctions({}) end end
 
 local function houseName(house) return house == BLACKWATER and L.blackwater or house end
+ns.houseName = houseName   -- for the Sell recap (Shopping.lua)
 
 -- This realm's scans, by house: { time, count, items, full, gone } (full, gone: Core.currentLowest).
 local function scans()
@@ -1536,6 +1537,7 @@ local function scanHouse(ids, after)
           return class == Enum.ItemClass.Weapon or class == Enum.ItemClass.Armor
         end) or nil }
       wipe(statsCache)
+      ns.shop.scanned(house, items, saleStats)
       chat(format(ids and L.rescanDone or L.scanDone, houseName(house), Core.thousands(n)))
       refresh()
       if after then
@@ -1603,20 +1605,31 @@ function ns.depthSearch(ids, onEnd, quiet)
   ns.render()
 end
 
--- The flip's Sell: the item's lowest buyout listed by others at the open auction house now, never a scan's;
--- onEnd(lowest), nil when none is listed; onEnd(nil, true) when the search was stopped or got no answer (a chat line says
--- why).
+-- Sell's price, a flip's or a Goods line's: the item's lowest buyout listed by others at the open auction house now, else
+-- price now's source for that house: onEnd(Core.sellPrice's), nil when the search was stopped or got no answer (a chat
+-- line says why) and there is none to propose.
 function ns.lowestNow(id, onEnd)
   local items = { [id] = { 0, 0 } }   -- the depth search's one-item table, never a house's scan
   state.scanning, state.depthOf = nil, nil   -- no house card shows it as a scan
-  local function stopped(reason) chat(format(L.sellStopped, reason)); ns.render(); onEnd(nil, true) end
+  local scan = scans()[state.house]
+  local function price(live)
+    local d = Tsm.available() and Tsm.read(id) or {}
+    return Core.sellPrice(live, scan, id, time(), state.loaded, d.lowest, d.market)
+  end
+  local function stopped(reason)
+    local p = price()
+    if not p.price or reason == L.stopClosed then p = nil end   -- the house closed: nowhere to sell
+    chat(format(p and L.sellNotLive or L.sellStopped, reason))
+    ns.render()
+    onEnd(p)
+  end
   Scan.depth(items, { id }, {
     onProgress = function() end,
     onDone = function(_, _, answered)
       if not answered[id] then return stopped(L.stopNoAnswer) end
       local d = items[id][3]
       ns.render()
-      onEnd(d and d[1][1])
+      onEnd(price(d and d[1][1]))
     end,
     onStop = stopped,
   }, true)
@@ -2104,6 +2117,7 @@ local function liveRead(p, levels)
     if s then
       if not s.items[id] then s.count = s.count + 1 end
       s.items[id] = { levels[1][1], q, levels, time() }   -- [4]: read live (Core.currentLowest)
+      ns.shop.scanned(p.house, { [id] = s.items[id] }, saleStats, id)
     end
   end
   refresh()
