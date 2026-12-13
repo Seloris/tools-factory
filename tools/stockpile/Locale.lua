@@ -85,9 +85,9 @@ ns.L = {
   elsewhere = "Not in your bags",
 
   hintDeals = "Buy searches the item on the auction house. Post lists one batch from your bags, its size typed beside it, once you confirm its price.\n"
-    .. "Point at a card for the detail.",
+    .. "Click any card to search its item too, point at it for the detail.",
   hintGoods = "Click a line to set its buy price, sell price and target. Shift-click an item link or drag an item in to "
-    .. "track it.\nSell posts what your bags hold; right-click a line to sell it, lock its prices or stop tracking it. "
+    .. "track it.\nBuy searches the item, Sell posts what your bags hold; right-click also locks prices or stops tracking. "
     .. "Point at a line for the detail.",
   hintFirst = "Shift-click an item link or drag an item in to track it.",
   hintNoTsm = "Click a line to set its buy price, sell price and target.",

@@ -3,7 +3,7 @@ local L, Core, Tsm, Scan = ns.L, ns.Core, ns.Tsm, ns.Scan
 local format, floor, max, min = string.format, math.floor, math.max, math.min
 local money, pct = Core.money, Core.pct
 
-local W, H, ROW_H, ROWS, DEAL_H, DEALS = 1162, 600, 24, 15, 65, 5
+local W, H, ROW_H, ROWS, DEAL_H, DEALS = 1202, 600, 24, 15, 65, 5
 local DIM, ORANGE, GREEN, RED, GREY, GOLD = "|cffa8a8a8", "|cffffb400", "|cff3fe03f", "|cffff4a4a", "|cff808080", "|cffffd100"
 local DASH = GREY .. "—|r"
 local C_BUY, C_SELL, C_SET = { 0.25, 0.88, 0.25 }, { 1, 0.82, 0 }, { 1, 0.71, 0 }
@@ -447,6 +447,7 @@ local function newDeal(col)
   local d = CreateFrame("Button", nil, col)
   d:SetHeight(DEAL_H)
   fill(d, "BACKGROUND", 1, 1, 1, 0.04):SetAllPoints()
+  fill(d, "HIGHLIGHT", 1, 1, 1, 0.05):SetAllPoints()
   local edge = fill(d, "ARTWORK", color[1], color[2], color[3])
   edge:SetPoint("TOPLEFT")
   edge:SetPoint("BOTTOMLEFT")
@@ -496,6 +497,10 @@ local function newDeal(col)
   d:SetScript("OnEnter", function(self) ns.showTip(self, self.r) end)
   d:SetScript("OnLeave", GameTooltip_Hide)
   d:SetScript("OnReceiveDrag", onDrop)
+  d:SetScript("OnClick", function(self)
+    if GetCursorInfo() then return onDrop() end
+    ns.searchRow(self.r)
+  end)
   col.cards[#col.cards + 1] = d
   return d
 end
@@ -559,10 +564,10 @@ stripSkip:SetPoint("RIGHT", -10, 0)
 
 -- Goods tab: every tracked item -----------------------------------------------------
 
--- 1130 in all, the default window's lines; stock, profit: room for the sort arrow; act: the Sell button
+-- 1170 in all, the default window's lines; stock, profit: room for the sort arrow; act: the Buy and Sell buttons
 local COLS = { { "item", 166, "LEFT" }, { "stock", 110 }, { "buy", 75 }, { "price", 75 }, { "avg", 80 }, { "sold", 84 },
   { "sell", 75 }, { "gauge", 96, "CENTER" }, { "signal", 80, "CENTER" }, { "market", 62, "CENTER" }, { "paid", 75 },
-  { "profit", 96 }, { "act", 56, "CENTER" } }
+  { "profit", 96 }, { "act", 96, "CENTER" } }
 local HEADERS = { item = L.colItem, stock = L.colStock, buy = GREEN .. L.colBuyUnder .. "|r", price = L.colPrice,
   avg = L.colAvgMarket, sold = L.colSold, sell = GOLD .. L.colSellOver .. "|r", gauge = L.colGauge, signal = L.colSignal, market = L.colMarket, paid = L.colPaid,
   profit = L.colProfit, act = "" }
@@ -664,10 +669,16 @@ local function newRow(i)
   end)
   row:SetScript("OnEnter", function(self) ns.showTip(self, self.r) end)
   row:SetScript("OnLeave", GameTooltip_Hide)
+  -- Buy, whatever the signal: searches the item, buys nothing
+  row.buy = CreateFrame("Button", nil, row, "UIPanelButtonTemplate")
+  row.buy:SetSize(44, 20)
+  row.buy:SetPoint("LEFT", row, "RIGHT", COLX.act + 4, 0)
+  row.buy:SetText(L.vendorBuy)
+  row.buy:SetScript("OnClick", function() ns.searchRow(row.r) end)
   -- Sell, whatever the signal: disabled with none in the bags, its tooltip then saying where they are
   row.sell = CreateFrame("Button", nil, row, "UIPanelButtonTemplate")
-  row.sell:SetSize(48, 20)
-  row.sell:SetPoint("LEFT", row, "RIGHT", COLX.act + 4, 0)
+  row.sell:SetSize(44, 20)
+  row.sell:SetPoint("LEFT", row.buy, "RIGHT", 4, 0)
   row.sell:SetText(L.sell)
   row.sell:SetMotionScriptsWhileDisabled(true)
   row.sell:SetScript("OnClick", function() ns.sellRow(row.r) end)
@@ -1742,6 +1753,7 @@ local function post(r, quantity)
   openPost(r, quantity)
 end
 
+-- On the buying side: from the Sell or Auctions tab too.
 local function search(itemID)
   if not auctionHouseOpen() then return end
   local name = C_Item.GetItemInfo(itemID)
@@ -1749,6 +1761,9 @@ local function search(itemID)
   -- TSM's own auction window keeps Blizzard's shown but shrunk: the search runs there, out of sight.
   if Tsm.auctionShown() then return chat(L.useDefaultAH) end
   if name and bar and bar.SetSearchText then
+    if AuctionHouseFrameDisplayMode then
+      pcall(AuctionHouseFrame.SetDisplayMode, AuctionHouseFrame, AuctionHouseFrameDisplayMode.Buy)
+    end
     bar:SetSearchText(name)
     bar:StartSearch()
   end
@@ -1757,7 +1772,7 @@ end
 -- A deal's button: Buy searches the item, Post lists the batch due (a batch, less what is still listed, from the bags).
 function ns.act(r)
   if not r then return end
-  if r.signal == "buy" then return search(r.entry.id) end
+  if r.signal == "buy" then return ns.searchRow(r) end
   if r.bags > 0 and r.post == 0 then return end   -- a batch still listed
   post(r, r.post)
 end
@@ -1778,6 +1793,11 @@ end
 -- A flip line searches its item at the open auction house; not during a scan, whose results the search would replace.
 function ns.flipClick(r)
   if r and not Scan.running() then search(r.id) end
+end
+
+-- A deal's or a Goods line's item, searched as a Vendor line's is: never during the reading or a purchase either.
+function ns.searchRow(r)
+  if r then ns.vendor.search({ id = r.entry.id }) end
 end
 
 local function line(k, v) GameTooltip:AddDoubleLine(k, v, 0.66, 0.66, 0.66, 1, 1, 1) end
@@ -2396,14 +2416,15 @@ local function untrack(r)
   refresh()
 end
 
--- Right-click: a menu with Sell (disabled with none in the bags), Lock or Unlock prices, and Stop tracking; without the
--- client's context menu, stops tracking at once as before.
+-- Right-click: a menu with Buy, Sell (disabled with none in the bags), Lock or Unlock prices, and Stop tracking; without
+-- the client's context menu, stops tracking at once as before.
 function ns.clickRow(r, button, owner)
   if not r then return end
   if button ~= "RightButton" then return openEditor(r) end
   if not (MenuUtil and MenuUtil.CreateContextMenu) then return untrack(r) end
   MenuUtil.CreateContextMenu(owner, function(_, root)
     root:CreateTitle(C_Item.GetItemInfo(r.entry.id) or "")
+    root:CreateButton(L.vendorBuy, function() ns.searchRow(r) end)
     local sell = root:CreateButton(L.sell, function() ns.sellRow(r) end)
     if r.bags == 0 then
       sell:SetEnabled(false)
