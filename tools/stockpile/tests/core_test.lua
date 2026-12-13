@@ -1748,4 +1748,83 @@ do
   eq(again, 2, "a draw that fails does not stop the next ones")
 end
 
+-- My consumables: the limit, what is missing, the line's word, what to buy, the order. In a function: the main chunk is near its 200 locals.
+(function()
+  eq(C.consumableLimit(nil, 999, 15), 849, "limit: the percentage, rounded down")
+  eq(C.consumableLimit(nil, 1000, 0), 1000, "limit: 0%")
+  eq(C.consumableLimit(1200, 1000, 15), 1200, "limit: a higher max price wins")
+  eq(C.consumableLimit(500, 1000, 15), 500, "limit: a lower one too")
+  eq(C.consumableLimit(500, nil, 15), 500, "limit: a max price without an average")
+  eq(C.consumableLimit(nil, nil, 15), nil, "limit: neither")
+  eq(C.limitPct("0") .. ":" .. C.limitPct("99"), "0:99", "percentage: 0 to 99")
+  eq(tostring(C.limitPct("100")) .. tostring(C.limitPct("1.5")) .. tostring(C.limitPct("")), "nilnilnil", "percentage: nothing else")
+  eq(C.maxPrice("1s50c") .. ":" .. C.maxPrice("150"), "150:150", "max price: as the sell price")
+  eq(tostring(C.maxPrice("0")) .. tostring(C.maxPrice("")), "nilnil", "max price: 0 does not read")
+
+  local function line(e, now, it) return C.consumable(e, now, 15, it or { unread = true }) end
+  local function now(held, current, market, region)
+    return { held = held, current = current, price = current or market, market = market, region = region }
+  end
+  local function word(e, n) return line(e, n).state end
+  eq(line({ target = 20 }, now(5, 800, 1000)).missing, 15, "missing: under the target")
+  eq(line({ target = 20 }, now(20, 800, 1000)).missing, 0, "missing: at the target")
+  eq(line({ target = 20 }, now(30, 800, 1000)).missing, 0, "missing: never under 0")
+  eq(line({}, now(0, 800, 1000)).missing, 0, "missing: no target")
+  local d = { held = 5, mail = 0, alts = 0, current = 800, market = 1000 }
+  local chars = { Ann = { [7] = 4 }, Bob = { [7] = 3 } }
+  C.incomingCount(d, chars, "Ann", 7)
+  eq(line({ id = 7, target = 20 }, d).missing, 8, "missing: a purchase not counted yet, on an alt too")
+
+  eq(word({ target = 20 }, now(5, 850, 1000)), "buy", "word: at the limit")
+  eq(word({ target = 20 }, now(5, 851, 1000)), "dear", "word: 1 copper above")
+  eq(word({ target = 20, max = 900 }, now(5, 851, 1000)), "buy", "word: under the max price")
+  eq(word({ target = 20 }, now(5, 800, nil, 1000)), "buy", "word: the region average alone")
+  eq(word({ target = 20 }, now(5, 1)), "max", "word: no limit")
+  eq(word({}, now(5, 1)), "target", "word: no target first")
+  eq(word({ target = 5 }, now(5, 800, 1000)), "full", "word: full")
+  eq(word({ target = 20, max = 2000 }, now(5, nil, 1000)), "unlisted", "word: the market value alone is never offered")
+  local none = line({ target = 20, max = 900 }, nil)
+  eq(none.state .. ":" .. none.target .. ":" .. none.max .. ":" .. tostring(none.next), "none:20:900:nil", "word: no TradeSkillMaster")
+  local unread = line({ target = 20 }, now(5, 800, 1000))
+  eq(unread.n .. ":" .. unread.cost .. ":" .. tostring(unread.next.unread), "15:12000:true", "not read: the whole missing at price now")
+
+  -- read: a commodity's levels, an item's auctions { each, quantity, auctionID, buyout }
+  local function levels(...) return { levels = { ... } } end
+  local function bought(r) return r.state .. ":" .. tostring(r.n) .. ":" .. tostring(r.cost) end
+  eq(bought(line({ target = 10 }, now(0, 1, 100), levels({ 50, 4 }, { 85, 3 }, { 86, 9 }))), "buy:7:455", "units: at or under the limit only")
+  eq(bought(line({ target = 5 }, now(0, 1, 100), levels({ 50, 4 }, { 85, 3 }))), "buy:5:285", "units: at most what is missing")
+  eq(bought(line({ target = 5 }, now(0, 1, 100), levels({ 86, 4 }))), "dear:nil:nil", "units: none left")
+  eq(line({ target = 5 }, now(0, 1, 100), levels({ 86, 4 })).price, 86, "units: the price read replaces price now")
+  eq(bought(line({ target = 5 }, now(0, 1, 100), levels())), "unlisted:nil:nil", "units: none listed")
+  local function lots(...) return { levels = {}, auctions = { ... } } end
+  local r = line({ target = 5 }, now(0, 1, 100), lots({ 10, 6, 1, 60 }, { 70, 3, 2, 210 }, { 60, 1, 3, 60 }, { 80, 2, 4, 160 }))
+  eq(bought(r) .. ":" .. r.next.auctionID .. ":" .. string.format("%d", r.price), "buy:4:270:3:60", "auctions: one too big left out, the cheapest first")
+  r = line({ target = 5 }, now(0, 1, 100), lots({ 10, 6, 1, 60 }))
+  eq(bought(r) .. ":" .. string.format("%d", r.price), "unlisted:nil:nil:10", "auctions: none that fits")
+  eq(word({ target = 5 }, now(0, 1, 100)), "buy", "auctions: offered before the reading")
+  eq(line({ target = 5 }, now(0, 1, 100), lots({ 85, 2, 1, 171 })).state, "dear", "auctions: half a copper above the limit")
+  r = line({ target = 5 }, now(5, 1, 100), lots({ 10, 6, 1, 60 }))
+  eq(r.state .. ":" .. string.format("%d", r.price), "full:10", "auctions: full still shows the lowest price")
+
+  local order = {}
+  for i, s in ipairs({ "full", "target", "none", "unlisted", "buy", "max", "dear", "buy" }) do order[i] = { state = s, id = i } end
+  eq(idsOf(C.sortConsumables(order)), "5 8 7 4 2 6 1 3", "order: to buy, too dear, not listed, to set, full")
+
+  local sv = { items = { { id = 1, target = 3 } } }
+  C.consumablesInit(sv)
+  eq(sv.consumables.pct .. ":" .. #sv.consumables.items .. ":" .. #sv.items .. ":" .. sv.items[1].target, "15:0:1:3", "saved: the defaults, Goods untouched")
+  sv.consumables.pct = 0
+  sv.consumables.items[1] = { id = 4 }
+  C.consumablesInit(sv)
+  eq(sv.consumables.pct .. ":" .. sv.consumables.items[1].id, "0:4", "saved: kept as they are")
+
+  -- the flip's received items: a consumable never joins Goods by itself, its Goods line still follows
+  local flip = { step = 5, lines = { { id = 4, received = 3, bought = 3, spent = 30 }, { id = 6, received = 3, bought = 3, spent = 30 } } }
+  local tracked = {}
+  eq(table.concat(C.flipReceived(flip, tracked, 10, sv.consumables.items), ",") .. ":" .. #tracked, "6:1", "flip: a consumable is not added to Goods")
+  tracked = { { id = 4, paid = 1 } }
+  C.flipReceived(flip, tracked, 10, sv.consumables.items)
+  eq(tracked[1].paid, 10, "flip: one already on Goods is updated")
+end)()
+
 print(string.format("%d core assertions passed", count))

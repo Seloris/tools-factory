@@ -58,7 +58,8 @@ ns.L = {
   colProfit = "Profit if sold", colAvgMarket = "Avg market",
   noBands = "no prices set",
 
-  kind_all = "All", kind_equipment = "Equipment", kind_components = "Components", subTab = "%s (%d)",
+  kind_all = "All", kind_equipment = "Equipment", kind_components = "Components", kind_consumables = "My consumables",
+  subTab = "%s (%d)",
   subEmptyGoods = "No item in this sub-tab.", subEmptyDeals = "No deal in this sub-tab.",
   resetUnheld = "Reset unheld prices",
   resetUnheldTip = "Sets Buy under and Sell over of the tracked items held nowhere back to what TSM suggests now.",
@@ -407,6 +408,21 @@ ns.L = {
   vendorStopped = "Stockpile: vendor reading stopped, %s. The lines stay; Buy reads one not read yet first.",
   vendorBusy = "Stockpile: the auction house is busy, click Buy again in a few seconds.",
   vendorNoMoney = "Stockpile: not enough gold for this purchase.",
+  colLimit = "Limit", colMaxPrice = "Max price", colCost = "Cost",
+  consSet_target = "Set a target", consSet_max = "Set a max price", consSet_full = "Stock full",
+  consSet_unlisted = "Not listed", consSet_dear = "Too dear",
+  consPct = "Limit without a max price:", consPctOff = "% under the average market price",
+  consAdded = "Stockpile: %s added to My consumables.",
+  consRemoved = "Stockpile: %s removed from My consumables.",
+  consEmptyTitle = "No consumable yet",
+  consEmptyText = "1. Shift-click an item link while this window is open, or drag an item from your bags onto it.\n"
+    .. "2. Type its target stock: how many you want to keep for yourself.\n"
+    .. "3. Stockpile offers it here only when its price is low.",
+  hintConsumables = "Limit: the max price you type, else the average market price less the percentage above. Buy reads the "
+    .. "listings first and never pays above it.\nRight-click a line to stop tracking it.",
+  consBought = "Stockpile: bought %d %s at %s.",
+  consNone = "%s: nothing to buy at or under your limit.",
+  consFailed = "%s: gone or dearer, not bought.",
   vendorEmptyTitle = "Scan an auction house for vendor profit",
   vendorEmptyText = "At an auction house, Scan for vendor profit lists the auctions listed under the price a merchant "
     .. "pays for them.",

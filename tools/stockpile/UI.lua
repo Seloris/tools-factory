@@ -386,6 +386,7 @@ local function onDrop()
 end
 f:SetScript("OnReceiveDrag", onDrop)
 f:SetScript("OnMouseUp", onDrop)
+ns.ui.onDrop, ns.ui.newMeter = onDrop, newMeter   -- for My consumables (Consumables.lua)
 
 local empty = CreateFrame("Frame", nil, f)
 empty:SetSize(600, 110)
@@ -533,7 +534,7 @@ end
 local NEXT_H = 34
 local nextBar = CreateFrame("Frame", nil, f)
 nextBar:SetHeight(NEXT_H - 6)
-nextBar:SetPoint("TOPLEFT", content, "TOPLEFT", 394, 0)
+nextBar:SetPoint("TOPLEFT", content, "TOPLEFT", 556, 0)
 nextBar:SetPoint("TOPRIGHT", content, "TOPRIGHT")
 fill(nextBar, "BACKGROUND", C_SELL[1], C_SELL[2], C_SELL[3], 0.08):SetAllPoints()
 nextBar.go = CreateFrame("Button", nil, nextBar, "UIPanelButtonTemplate")
@@ -542,6 +543,7 @@ nextBar.go:SetPoint("LEFT", 2, 0)
 nextBar.go:SetScript("OnClick", function() ns.postNext() end)
 nextBar.note = text(nextBar, "GameFontNormal")
 nextBar.note:SetPoint("LEFT", 10, 0)
+nextBar.note:SetPoint("RIGHT", -10, 0)
 nextBar:Hide()
 
 local strip = CreateFrame("Frame", nil, f)
@@ -777,8 +779,9 @@ do   -- a block: the file is at Lua's 200 locals
   add:SetScript("OnClick", function() useTicked(ns.shop.add) end)
 end
 
--- Above the Goods table and the Deals columns, on one row: the sub-tabs, one choice for both tabs, saved as db.kind; at its
--- right, on Goods, the price resets, over every tracked item whatever the sub-tab.
+-- Above the Goods table and the Deals columns, on one row: the sub-tabs, one choice for both tabs, saved as db.kind, then on
+-- Deals alone My consumables, saved apart (db.consumables.shown); at its right, on Goods, the price resets, over every
+-- tracked item whatever the sub-tab.
 do
   local bar = CreateFrame("Frame", nil, f)
   ns.subs = bar
@@ -786,12 +789,15 @@ do
   bar:SetPoint("TOPLEFT", content, "TOPLEFT")
   bar:SetPoint("TOPRIGHT", content, "TOPRIGHT")
   local kinds, resets = {}, {}
-  for i, key in ipairs({ "all", "equipment", "components" }) do
-    local b = ns.ui.tabButton(bar, 124, 24)
+  for i, key in ipairs({ "all", "equipment", "components", "consumables" }) do
+    local b = ns.ui.tabButton(bar, i == 4 and 156 or 124, 24)
     b:SetPoint("LEFT", (i - 1) * 130, 0)
     b:SetScript("OnClick", function()
       for _, d in ipairs(columns.sell.cards) do d.box:ClearFocus() end   -- the card may show another item
-      state.offset, db.kind = 0, key
+      ns.consumables.blur()
+      state.offset = 0
+      if key ~= "consumables" then db.kind = key end
+      if state.tab == "deals" then db.consumables.shown = key == "consumables" end
       ns.render()
     end)
     kinds[key] = b
@@ -808,13 +814,18 @@ do
     resets[key] = b
   end
 
-  -- sub: the tab's rows by sub-tab (Core.byKind), nil to hide the row.
+  -- Deals shows My consumables in place of the deals.
+  function ns.onConsumables() return state.tab == "deals" and db.consumables.shown == true end
+
+  -- sub: the tab's rows by sub-tab (Core.byKind; on Deals, the consumables to buy too), nil to hide the row.
   function ns.fillSubs(sub)
     bar:SetShown(sub ~= nil)
     if not sub then return end
+    local shown = ns.onConsumables() and "consumables" or db.kind
     for key, b in pairs(kinds) do
-      b.label:SetText(format(L.subTab, L["kind_" .. key], #sub[key]))
-      ns.ui.paintTab(b, key == db.kind)
+      b:SetShown(sub[key] ~= nil)
+      b.label:SetText(format(L.subTab, L["kind_" .. key], #(sub[key] or {})))
+      ns.ui.paintTab(b, key == shown)
     end
     for key, b in pairs(resets) do
       b:SetShown(state.tab == "goods")
@@ -841,6 +852,7 @@ do
     local sub = Core.byKind(all, ns.kindOf)
     for _, r in ipairs(sub[db.kind]) do table.insert(by[r.signal], r) end
     for kind, list in pairs(by) do by[kind] = Core.sortBy(list, "gain", db.sort[kind]) end
+    sub.consumables = ns.consumables.buys
     return by, Core.summary(Core.byKind(state.list, ns.kindOf)[db.kind]).near, sub
   end
 
@@ -888,31 +900,45 @@ end
 -- What this realm and faction's characters bought and TSM does not count yet (Core.incoming).
 function ns.incoming() return Core.incoming(db.incoming, GetRealmName(), UnitFactionGroup("player")) end
 
--- Price now is the lowest buyout of the faction house's last scan or of TSM, the newer (Core.currentLowest), else TSM's
--- market value (r.source says which); the market indicator's current price is that same lowest.
+-- An item's counts (Tsm.read) with what was just bought, and its price now: the lowest buyout of the faction house's last
+-- scan or of TSM, the newer (current, source: Core.currentLowest), else TSM's market value. Read once until the next
+-- compute, for Goods and My consumables; nil without TSM.
+function ns.itemNow(id)
+  if not Tsm.available() then return nil end
+  local d = state.now[id]
+  if d then return d end
+  d = Tsm.read(id)
+  Core.incomingCount(d, ns.incoming(), UnitName("player"), id)
+  d.current, d.source = Core.currentLowest(scans()[UnitFactionGroup("player")], id, time(), state.loaded, d.lowest)
+  d.price = d.current or d.market
+  state.now[id] = d
+  return d
+end
+state.now = {}
+
+-- A saved item's row (Core.row). The market indicator's current price is the lowest buyout price now takes (r.source says
+-- where it comes from).
+function ns.itemRow(e)
+  local tsm, home = Tsm.available(), scans()[UnitFactionGroup("player")]
+  local d = ns.itemNow(e.id) or { held = 0, bags = C_Item.GetItemCount(e.id), bank = 0 }
+  local it, lowest = home and home.items[e.id], d.current
+  local usual, _, rate
+  if tsm then usual, _, rate = saleStats(e.id) end
+  local r = Core.row({ held = d.held, posted = d.posted, bags = d.bags, bank = d.bank, price = d.price,
+    paid = d.paid or e.paid, buyUnder = e.buyUnder, sellOver = e.sellOver, target = e.target, sold = d.sold, batch = e.batch,
+    listed = state.owned and (state.owned[e.id] or 0), current = lowest, usual = usual, rate = rate,
+    ahead = it and lowest and Core.ahead(it[3], lowest) or 0 })
+  r.entry, r.market, r.region, r.lowest, r.source, r.counts = e, d.market, d.region, lowest, d.source, d
+  r.rate = rate
+  return r
+end
+
 local function compute()
-  local tsm = Tsm.available()
-  local incoming, me = ns.incoming(), UnitName("player")
-  local home, now = scans()[UnitFactionGroup("player")], time()
   local list = {}
+  state.now = {}
   state.owned = state.read and Core.listedNow(state.read, state.pending, GetTime())
-  for _, e in ipairs(db.items) do
-    local d = tsm and Tsm.read(e.id) or { held = 0, bags = C_Item.GetItemCount(e.id), bank = 0 }
-    if tsm then Core.incomingCount(d, incoming, me, e.id) end
-    local it = home and home.items[e.id]
-    local lowest, source
-    if tsm then lowest, source = Core.currentLowest(home, e.id, now, state.loaded, d.lowest) end
-    local usual, _, rate
-    if tsm then usual, _, rate = saleStats(e.id) end
-    local r = Core.row({ held = d.held, posted = d.posted, bags = d.bags, bank = d.bank, price = lowest or d.market,
-      paid = d.paid or e.paid, buyUnder = e.buyUnder, sellOver = e.sellOver, target = e.target, sold = d.sold, batch = e.batch,
-      listed = state.owned and (state.owned[e.id] or 0), current = lowest, usual = usual, rate = rate,
-      ahead = it and lowest and Core.ahead(it[3], lowest) or 0 })
-    r.entry, r.market, r.region, r.lowest, r.source, r.counts = e, d.market, d.region, lowest, source, d
-    r.rate = rate
-    list[#list + 1] = r
-  end
-  state.list, state.sum, state.tsm = Core.sortGoods(list), Core.summary(list), tsm
+  for i, e in ipairs(db.items) do list[i] = ns.itemRow(e) end
+  state.list, state.sum, state.tsm = Core.sortGoods(list), Core.summary(list), Tsm.available()
 end
 
 -- Resale is at the logged-in character's faction house; no flip without TSM or without both scans.
@@ -1167,8 +1193,14 @@ local function skipText(t)
   return #parts > 0 and DIM .. L.skipped .. table.concat(parts, " · ") .. "|r" or ""
 end
 
--- The empty panel: on Deals and Goods with nothing tracked; on Flip until both houses are scanned, or with no flip.
-local function emptyPanel(onFlip, tsm, n)
+-- The empty panel: on Deals and Goods with nothing tracked, on My consumables (cons) with no consumable; on Flip until both
+-- houses are scanned, or with no flip.
+local function emptyPanel(onFlip, tsm, n, cons)
+  if cons then
+    emptyTitle:SetText(L.consEmptyTitle)
+    emptyText:SetText(L.consEmptyText)
+    return #db.consumables.items == 0
+  end
   if not onFlip then
     emptyTitle:SetText(L.emptyTitle)
     emptyText:SetText(L.emptyText)
@@ -1406,6 +1438,9 @@ function ns.render()
   badge.text:SetText(format("%d", count))
   flipBadge:SetShown(#flip.list > 0)
   flipBadge.text:SetText(format("%d", #flip.list))
+  empty:SetPoint("TOP", content, "TOP", 0, onDeals and -NEXT_H - 26 or -26)   -- under Deals' sub-tabs
+  local cons = ns.onConsumables()
+  ns.consumables.fill(cons, onDeals, tsm and rowsShown or rowsShown - 2)   -- two lines less under the TSM banner
   if fillHistory(state.tab == "history", state.tab == "vendor") then return end
   if onFlip then fillFlipCards(tsm) else fillCards(t, tsm, n) end
 
@@ -1413,16 +1448,16 @@ function ns.render()
   content:ClearAllPoints()
   content:SetPoint("TOPLEFT", 16, tsm and -118 or -158)
   content:SetPoint("TOPRIGHT", -16, tsm and -118 or -158)
-  empty:SetShown(emptyPanel(onFlip, tsm, n))
+  empty:SetShown(emptyPanel(onFlip, tsm, n, cons))
 
   paintSortHeads()
-  local showDeals = onDeals and n > 0
+  local showDeals = onDeals and n > 0 and not cons
   local barShown = showDeals and tsm and state.house == UnitFactionGroup("player")
   nextBar:SetShown(barShown)
   for _, col in pairs(columns) do col:SetShown(showDeals) end
   local by, near, sub
+  if onDeals then by, near, sub = ns.pickDeals() end
   if showDeals then
-    by, near, sub = ns.pickDeals()
     state.offset = max(0, min(state.offset, max(#by.buy, #by.sell) - dealsShown))
     if barShown then fillNext(by.sell) end
     for i, kind in ipairs({ "buy", "sell" }) do
@@ -1491,8 +1526,8 @@ function ns.render()
     return
   end
 
-  hint:SetText((n == 0 and L.hintFirst) or (not tsm and L.hintNoTsm) or (onDeals and L.hintDeals) or L.hintGoods)
-  checkButton:SetEnabled(tsm and n > 0)
+  hint:SetText((cons and L.hintConsumables) or (n == 0 and L.hintFirst) or (not tsm and L.hintNoTsm) or (onDeals and L.hintDeals) or L.hintGoods)
+  checkButton:SetEnabled(tsm and (cons and #db.consumables.items or n) > 0)
   checkButton:SetText(tsm and L.checkPrices or L.tsmNeeded)
   listButton:Hide()
   rescanButton:Hide()
@@ -1537,6 +1572,7 @@ local function scanHouse(ids, after)
           return class == Enum.ItemClass.Weapon or class == Enum.ItemClass.Armor
         end) or nil }
       wipe(statsCache)
+      ns.vendor.forget()   -- what My consumables read is older
       ns.shop.scanned(house, items, saleStats)
       chat(format(ids and L.rescanDone or L.scanDone, houseName(house), Core.thousands(n)))
       refresh()
@@ -1847,9 +1883,11 @@ function ns.lineTip(owner, id, noClick)
   tipShow()
 end
 
--- fill(entry): the flip's Add to Goods sets the entry's prices, whether the item was tracked or not.
+-- A linked or dropped item, tracked on the list shown: My consumables or Goods. fill(entry): the flip's Add to Goods sets the
+-- entry's prices, whether the item was tracked or not.
 function ns.track(itemID, fill)
   if not db or not itemID then return end
+  if not fill and ns.onConsumables() then return ns.consumables.track(itemID) end
   local e
   for _, x in ipairs(db.items) do
     if x.id == itemID then e = x end
@@ -1867,7 +1905,7 @@ end
 
 -- The flip left Receive for Sell: what was received is tracked, one chat line for the items added.
 function ns.trackReceived(fl)
-  local added = Core.flipReceived(fl, db.items, db.flipRules.pct)
+  local added = Core.flipReceived(fl, db.items, db.flipRules.pct, db.consumables.items)
   for i, id in ipairs(added) do added[i] = select(2, C_Item.GetItemInfo(id)) or itemLabel(id) end
   if #added > 0 then chat(format(L.receivedGoods, table.concat(added, ", "))) end
   refresh()
@@ -2105,21 +2143,23 @@ local function postChecked(p)
   updatePost()
 end
 
--- The live depth (others' listings, cheapest first) goes back into the house's scan, when it has one and the item is
--- listed by others, so the tables follow; the panel then gets its answer.
-local function liveRead(p, levels)
-  local s, id = scans()[p.house], p.r.entry.id
-  p.searched = true
-  if levels then
-    local q = 0
-    for _, l in ipairs(levels) do q = q + l[2] end
-    p.live, p.liveQty = levels[1][1], q
-    if s then
-      if not s.items[id] then s.count = s.count + 1 end
-      s.items[id] = { levels[1][1], q, levels, time() }   -- [4]: read live (Core.currentLowest)
-      ns.shop.scanned(p.house, { [id] = s.items[id] }, saleStats, id)
-    end
+-- An item's live depth (others' listings, cheapest first, at least one) goes back into the house's scan, when it has one,
+-- so the tables follow once refreshed; returns the quantity listed.
+function ns.liveListings(house, id, levels)
+  local s, q = scans()[house], 0
+  for _, l in ipairs(levels) do q = q + l[2] end
+  if s then
+    if not s.items[id] then s.count = s.count + 1 end
+    s.items[id] = { levels[1][1], q, levels, time() }   -- [4]: read live (Core.currentLowest)
+    ns.shop.scanned(house, { [id] = s.items[id] }, saleStats, id)
   end
+  return q
+end
+
+-- The panel gets its answer, the house's scan the live depth.
+local function liveRead(p, levels)
+  p.searched = true
+  if levels then p.live, p.liveQty = levels[1][1], ns.liveListings(p.house, p.r.entry.id, levels) end
   refresh()
   postChecked(p)
 end
@@ -2379,6 +2419,7 @@ end
 
 checkButton:SetScript("OnClick", function()
   if state.tab == "flip" then return ns.scan() end
+  ns.vendor.forget()
   refresh()
 end)
 rescanButton:SetScript("OnClick", ns.rescan)
@@ -2424,6 +2465,7 @@ f:SetScript("OnHide", function()
 end)
 f:SetScript("OnMouseWheel", function(_, delta)
   for _, d in ipairs(columns.sell.cards) do d.box:ClearFocus() end   -- a scrolled card shows another item
+  ns.consumables.blur()
   state.offset = state.offset - delta
   ns.render()
 end)
@@ -2464,6 +2506,7 @@ events:SetScript("OnEvent", function(_, event, arg)
     db.items = db.items or {}
     db.scans = db.scans or {}
     db.incoming = db.incoming or {}
+    Core.consumablesInit(db)
     db.flipRules = db.flipRules or { sold = 1, pct = 10, gold = 10000 }
     db.flipRules.undercut = nil   -- the former Undercut rule: every undercut is 1 copper now
     db.folded = nil   -- the former categories' fold state

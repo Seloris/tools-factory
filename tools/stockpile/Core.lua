@@ -974,15 +974,16 @@ function Core.flipUntrack(fl, id)
 end
 
 -- Receive left for Sell: each item received and not tracked joins items (StockpileDB.items), filled as Add to Goods does
--- for all that was received, and stays in the flip; one already tracked only keeps the paid each. Returns the ids added.
-function Core.flipReceived(fl, items, pct)
+-- for all that was received, and stays in the flip; one already tracked only keeps the paid each; one of consumables (My
+-- consumables' items), kept for use, is never added. Returns the ids added.
+function Core.flipReceived(fl, items, pct, consumables)
   local added = {}
   for _, l in ipairs(fl.lines) do
     if l.received > 0 then
       local e, paid = Core.listFind(items, l.id), Core.paidEach(l)
       if e then
         e.paid = paid or e.paid
-      elseif not (fl.untracked and fl.untracked[l.id]) then
+      elseif not (fl.untracked and fl.untracked[l.id]) and not Core.listFind(consumables or {}, l.id) then
         e = { id = l.id }
         Core.goodsFromFlip(e, Core.advisedSell(l.target, paid, pct), paid, l.received)
         items[#items + 1], added[#added + 1] = e, l.id
@@ -1241,6 +1242,104 @@ function Core.incomingRead(chars, who)
   local had = chars[who] ~= nil
   chars[who] = nil
   return had
+end
+
+-- My consumables ----------------------------------------------------------------
+-- A stock kept for one's own use, bought only at or under a limit.
+
+-- sv (StockpileDB).consumables: { pct = percent under the average market price, items = { { id, target, max } } }.
+function Core.consumablesInit(sv)
+  local c = sv.consumables or {}
+  c.pct, c.items = c.pct or 15, c.items or {}
+  sv.consumables = c
+end
+
+-- The percentage typed: a whole number from 0 to 99; nil when it does not read.
+function Core.limitPct(text)
+  local n = tonumber((text or ""):match("^%s*(%d+)%s*$") or "")
+  return n and n <= 99 and n or nil
+end
+
+-- The max price typed, as a sell price; 0 does not read.
+function Core.maxPrice(text)
+  local v = Core.parsePrice(text)
+  return v and v > 0 and v or nil
+end
+
+-- The most to pay each; nil without a max price nor an average market price.
+function Core.consumableLimit(maxPrice, avg, pct)
+  return maxPrice or avg and floor(avg * (100 - pct) / 100) or nil
+end
+
+-- A consumable's line. e: its saved entry; now: its counts and price now (ns.itemNow), nil without TradeSkillMaster; it:
+-- its listings as Vendor.lua reads them, { id, unread, levels, auctions, own }, whose prices replace price now once read.
+-- state: "buy", "target" (none set), "max" (no limit), "full", "unlisted", "dear" or "none" (no TradeSkillMaster). To buy:
+-- n and cost, all that is at or under the limit, at most what is missing, and next, the purchase a Buy click makes
+-- (vendor.buy): the whole for a commodity, top its dearest unit, the cheapest auction that fits for an item sold by auction.
+function Core.consumable(e, now, pct, it)
+  local r = { id = e.id, entry = e, target = e.target, max = e.max, state = "none" }
+  if not now then return r end
+  r.held, r.avg, r.price = now.held, Core.average(now.market, now.region), now.price
+  r.limit, r.missing = Core.consumableLimit(e.max, r.avg, pct), max(0, (e.target or 0) - now.held)
+  local low, fits = now.current, {}
+  if it.auctions then
+    r.price = nil
+    for i, a in ipairs(it.auctions) do
+      if not a.gone then
+        local each = a[4] / a[2]   -- not a[1], rounded down
+        r.price = min(r.price or each, each)
+        if a[2] <= r.missing then fits[#fits + 1] = { src = a, each = each, n = a[2], cost = a[4], index = i } end
+      end
+    end
+    table.sort(fits, function(a, b)
+      if a.each ~= b.each then return a.each < b.each end
+      return a.index < b.index
+    end)
+    low = fits[1] and fits[1].each
+    r.price = low or r.price
+  elseif it.levels then
+    low = it.levels[1] and it.levels[1][1]
+    r.price = low
+  end
+  r.state = (not e.target and "target") or (not r.limit and "max") or (r.missing == 0 and "full") or (not low and "unlisted")
+    or (low > r.limit and "dear") or "buy"
+  if r.state ~= "buy" then return r end
+  r.n, r.cost = 0, 0
+  local p = { id = e.id, item = it, src = it, own = it.own, unread = it.unread, top = low }
+  if it.unread then
+    r.n, r.cost = r.missing, r.missing * low
+  elseif it.auctions then
+    for _, a in ipairs(fits) do
+      if a.each <= r.limit and r.n + a.n <= r.missing then r.n, r.cost = r.n + a.n, r.cost + a.cost end
+    end
+    local a = fits[1]
+    p.src, p.n, p.cost, p.auctionID = a.src, a.n, a.cost, a.src[3]
+  else
+    for _, l in ipairs(it.levels) do
+      local n = l[1] <= r.limit and min(l[2], r.missing - r.n) or 0
+      if n > 0 then r.n, r.cost, p.top = r.n + n, r.cost + n * l[1], l[1] end
+    end
+  end
+  p.n, p.cost = p.n or r.n, p.cost or r.cost
+  p.each, r.next = p.cost / p.n, p
+  return r
+end
+
+-- The purchase p for total is still wanted, r its line now (nil: not tracked any more): no dearer than listed, every unit
+-- at or under the limit, no more than what is missing.
+function Core.consumableOk(p, total, r)
+  return r ~= nil and r.limit ~= nil and total <= p.cost and p.top <= r.limit and p.n <= r.missing
+end
+
+local CONSUMABLE_RANK = { buy = 1, dear = 2, unlisted = 3, target = 4, max = 4, full = 5, none = 6 }
+function Core.sortConsumables(rows)
+  for i, r in ipairs(rows) do r.index = i end
+  table.sort(rows, function(a, b)
+    local x, y = CONSUMABLE_RANK[a.state], CONSUMABLE_RANK[b.state]
+    if x ~= y then return x < y end
+    return a.index < b.index
+  end)
+  return rows
 end
 
 -- Vendor ----------------------------------------------------------------------

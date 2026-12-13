@@ -6,7 +6,8 @@ local money = Core.money
 
 -- Vendor tab: the auctions listed under what a merchant pays for them, bought one click each (the game asks a click per
 -- auction, and two per commodity: its price quoted, then confirmed), then sold to a merchant. Purchases go through
--- C_AuctionHouse as NaowhForever_Market's Purchase.lua does on this client.
+-- C_AuctionHouse as NaowhForever_Market's Purchase.lua does on this client. My consumables buys through the same flow, one
+-- purchase at a time between the two lists: its lines carry own (cons).
 local vendor = {}
 ns.vendor = vendor
 
@@ -19,6 +20,8 @@ local db   -- StockpileDB.vendor: { min = profit each in copper, bought = { ["Na
 -- and of its searches; asked: the item a Buy click asked for, its line then kept in place (item.rank);
 -- buy: the purchase going on, { line, src, stage = "quoting" | "quoted" | "buying", total, paid }.
 local state = { list = {}, totals = { spent = 0, profit = 0 }, notes = {}, merchant = false }
+-- My consumables: items[id], its listings as Scan.depth reads them (Core.consumable); reading: the item being read.
+local cons = { items = {}, notes = {} }
 
 local function ledger()
   local who = UnitName("player") .. "-" .. GetRealmName()
@@ -54,9 +57,11 @@ local function letGo()
   unask()
 end
 
-local function note(text, id)
-  table.insert(state.notes, 1, format(text, ui.itemLabel(id)))
-  state.notes[NOTES_SHOWN + 1] = nil
+-- of: the line or the item it is about
+local function note(text, of)
+  local list = of.own and of.own.notes or state.notes
+  table.insert(list, 1, format(text, ui.itemLabel(of.id)))
+  list[NOTES_SHOWN + 1] = nil
 end
 
 -- What a Buy click holds goes on HOLD seconds after the last one: the reading, a quote left open during it let go; never
@@ -144,6 +149,30 @@ for key, label in pairs(HEAD) do
 end
 ui.layout(header, headerCells, COLS)
 
+-- As a Flip line's click; never during the reading or a purchase waiting for its answer, an open quote let go as by
+-- another line's Buy.
+function vendor.search(l)
+  if Scan.running() or state.phase or waiting() then return end
+  if state.buy then letGo() end
+  ns.flipClick(l)
+  ns.render()
+end
+
+-- The Buy button of a line, Vendor's or a consumable's next purchase: its text, and whether it is enabled.
+function vendor.buyText(l)
+  local b, text = state.buy, L.vendorBuy
+  local asked = state.asked == l.item
+  if b and b.src == l.src and b.stage == "quoted" then
+    text = format(L.vendorConfirm, b.line.n, money(b.total / b.line.n))
+  elseif l.own then
+    if cons.reading == l.item then text = L.vendorWait end
+  elseif l.unread then
+    text = asked and state.phase == "depth" and L.vendorWait or L.vendorUnread
+  end
+  if text == L.vendorBuy and asked and l.auctionID then text = format(L.vendorConfirm, l.n, money(l.each)) end
+  return text, canBuy() and not (l.own and state.phase)
+end
+
 local rows = {}
 local function newRow(i)
   local row = CreateFrame("Button", nil, lines)
@@ -159,14 +188,7 @@ local function newRow(i)
   row.buy:SetSize(224, 20)
   row.buy:SetPoint("CENTER", row.cells.act)
   row.buy:SetScript("OnClick", function() vendor.buy(row.line, GetTime() - row.since) end)
-  -- As a Flip line's click; never during the reading or a purchase waiting for its answer, an open quote let go as by
-  -- another line's Buy
-  row:SetScript("OnClick", function(self)
-    if Scan.running() or state.phase or waiting() then return end
-    if state.buy then letGo() end
-    ns.flipClick(self.line)
-    ns.render()
-  end)
+  row:SetScript("OnClick", function(self) vendor.search(self.line) end)
   row:SetScript("OnEnter", function(self)
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
     GameTooltip:SetItemByID(self.line.id)
@@ -177,7 +199,7 @@ local function newRow(i)
 end
 
 local function fillRow(row, l)
-  local c, b, color = row.cells, state.buy, l.unread and GREY or GREEN
+  local c, color = row.cells, l.unread and GREY or GREEN
   if not row.line or row.line.src ~= l.src then row.since = GetTime() end   -- when this line took the row (Core.vendorReady)
   row.line = l
   row.icon:SetTexture(C_Item.GetItemIconByID(l.id))
@@ -187,15 +209,25 @@ local function fillRow(row, l)
   c.vendor:SetText(money(l.vendor))
   c.profit:SetText(color .. money(l.profit, true) .. "|r")
   c.total:SetText(color .. money(l.total, true) .. "|r")
-  local quoted = b and b.src == l.src and b.stage == "quoted"
-  local asked = state.asked == l.item
-  row.buy:SetText(quoted and format(L.vendorConfirm, b.line.n, money(b.total / b.line.n))
-    or (l.unread and (asked and state.phase == "depth" and L.vendorWait or L.vendorUnread))
-    or (asked and l.auctionID and format(L.vendorConfirm, l.n, money(l.each))) or L.vendorBuy)
-  row.buy:SetEnabled(canBuy())
+  local text, enabled = vendor.buyText(l)
+  row.buy:SetText(text)
+  row.buy:SetEnabled(enabled)
 end
 
 -- Purchases --------------------------------------------------------------------------------------------------
+
+local function consumable(e)
+  local it = cons.items[e.id] or { id = e.id, own = cons, unread = true }
+  cons.items[e.id] = it
+  return Core.consumable(e, ns.itemNow(e.id), StockpileDB.consumables.pct, it)
+end
+
+-- Whether the line is still worth its price, total for its quantity: the list it comes from says.
+local function pays(l, total)
+  if not l.own then return Core.vendorQuoteOk(l, total, db.min) end
+  local e = Core.listFind(StockpileDB.consumables.items, l.id)
+  return Core.consumableOk(l, total, e and consumable(e))
+end
 
 -- Shopping.lua's purchase hooks see the line: a Vendor purchase counts as held, never for a flip.
 local function call(l, fn, ...)
@@ -205,19 +237,27 @@ local function call(l, fn, ...)
   return ok
 end
 
--- The purchase's end: bought (paid what b.paid says), or gone, with its note above the lines.
+-- The purchase's end: bought (paid what b.paid says), or gone, with its note above the lines. A consumable's commodity is
+-- then read again before its next purchase.
 local function finish(b, ok)
   local l = b.line
   state.buy = nil
   unask()
   hold()
-  if ok then
+  if l.own then
+    l.src[l.auctionID and "gone" or "unread"] = true
+    if ok then
+      ui.chat(format(L.consBought, l.n, ui.itemLabel(l.id), money(b.paid / l.n)))
+    else
+      note(L.consFailed, l)
+    end
+  elseif ok then
     local profit = Core.vendorBought(state.totals, l, b.paid)
     Core.ledgerAdd(ledger(), l.id, l.n)
     ui.chat(format(L.vendorBought, l.n, ui.itemLabel(l.id), money(profit, true)))
   else
     l.src.gone = true
-    note(L.vendorGone, l.id)
+    note(L.vendorGone, l)
   end
   ns.render()
   C_Timer.After(0, ns.shop.readUnread)
@@ -232,7 +272,7 @@ local function wait(b)
     if state.buy ~= b then return end
     if b.stage == "quoting" then
       letGo()
-      note(L.vendorNoAnswer, b.line.id)
+      note(L.vendorNoAnswer, b.line)
       hold()
       ns.render()
     elseif b.line.auctionID then
@@ -260,7 +300,7 @@ local function read(list)
     local it = state.asked
     if not it or not it.unread then return end
     unask()
-    note(L.vendorNoAnswer, it.id)
+    note(L.vendorNoAnswer, it)
   end
   state.phase, state.done, state.of = "depth", 0, #keys
   ns.notScanning()
@@ -270,7 +310,7 @@ local function read(list)
       it.unread, it.levels, it.auctions = nil, levels, auctions
       if it ~= state.asked then return end
       hold()
-      if #Core.vendorLines({ it }, db.min) == 0 then note(L.vendorGone, it.id) end
+      if #Core.vendorLines({ it }, db.min) == 0 then note(L.vendorGone, it) end
     end,
     onProgress = function(_, n, of)
       state.done, state.of = n, of
@@ -291,6 +331,29 @@ local function read(list)
   }, true)
 end
 
+-- A consumable's listings, others' alone, read at the open house; its prices then go back into the house's scan.
+local function readConsumable(it)
+  local function over()
+    cons.reading = nil
+    if it.unread then note(L.vendorNoAnswer, it) end
+    ns.refresh()
+  end
+  cons.reading = it
+  ns.notScanning()
+  Scan.depth({ [it.id] = it }, { it.id }, {
+    onRead = function(_, levels, auctions)
+      it.unread, it.levels, it.auctions = nil, levels, auctions
+      if #levels > 0 then ns.liveListings(ns.house(), it.id, levels) end
+      local e = Core.listFind(StockpileDB.consumables.items, it.id)
+      local s = e and consumable(e).state
+      if s == "dear" or s == "unlisted" then note(L.consNone, it) end
+    end,
+    onProgress = function() ns.render() end,
+    onDone = over,
+    onStop = over,
+  }, true)
+end
+
 -- A click that cannot buy yet holds the reading, so that the lines stay still, and reads the line's item when it is not
 -- read; the next click on that line buys.
 local function ask(l)
@@ -300,7 +363,7 @@ local function ask(l)
   if state.phase == "depth" then
     Scan.hold(l.unread and l.item.key or nil)
   elseif l.unread then
-    read({ l.item })
+    if l.own then readConsumable(l.item) else read({ l.item }) end
   end
   ns.render()
 end
@@ -308,15 +371,22 @@ end
 -- One click on a line ready for it (Core.vendorReady): an auction bought at its buyout; a commodity's price
 -- asked for its quantity, then, on the click on the same line, bought. A click on another line lets the open quote go.
 -- shown: the seconds since the row clicked shows the line, nil for Buy all. Nothing is sent while the auction house takes
--- no message: it would drop it.
+-- no message: it would drop it. A consumable's (the next of vendor.consumables' rows) never during the Vendor tab's reading,
+-- and what it pays checked again at each click.
 function vendor.buy(l, shown)
-  if not l or l.src.gone or not canBuy() then return end
+  if not l or l.src.gone or not canBuy() or (l.own and state.phase) then return end
   local b = state.buy
   local quoted = b and b.src == l.src
   if b and not quoted then letGo() end
-  if not Core.vendorReady(l, state.asked, state.phase == "depth" and not Scan.held(), shown) then return ask(l) end
+  local asked = l.own and l.item or state.asked   -- a consumable's row is its item's alone: another one asked blocks nothing
+  if not Core.vendorReady(l, asked, state.phase == "depth" and not Scan.held(), shown) then return ask(l) end
   if not C_AuctionHouse.IsThrottledMessageSystemReady() or (not quoted and lateQuote(l)) then
     return ui.chat(L.vendorBusy)
+  end
+  if l.own and not (quoted and pays(b.line, b.total) or not quoted and pays(l, l.cost)) then
+    if not quoted then return ns.render() end
+    C_AuctionHouse.CancelCommoditiesPurchase()
+    return finish(b, false)
   end
   if GetMoney() < (quoted and b.total or l.cost) then return ui.chat(L.vendorNoMoney) end
   if quoted then
@@ -341,8 +411,35 @@ end
 
 buyAllButton:SetScript("OnClick", function()
   local b = state.buy
-  vendor.buy(b and b.stage == "quoted" and b.line or state.list[1])
+  vendor.buy(b and b.stage == "quoted" and not b.line.own and b.line or state.list[1])
 end)
+
+-- My consumables (the sub-tab's rows) --------------------------------------------------------------------------
+
+-- The lines in their order (Core.consumable, Core.sortConsumables); a Buy click: vendor.buy(row.next, shown). A quote left
+-- open that the limit, the target or the stock no longer wants is let go, what was read kept.
+function vendor.consumables()
+  local b = state.buy
+  if b and b.line.own and b.stage == "quoted" and not pays(b.line, b.total) then letGo() end
+  local list = {}
+  for i, e in ipairs(StockpileDB.consumables.items) do list[i] = consumable(e) end
+  return Core.sortConsumables(list)
+end
+
+function vendor.consumableNotes() return table.concat(cons.notes, "   ·   ") end
+
+local function unread(it) it.unread, it.levels, it.auctions = true, nil, nil end
+
+-- What was read is forgotten, price now shows again: of one item (no longer tracked), else of all, the notes too (the
+-- house scanned again, Check prices). Its open quote is let go.
+function vendor.forget(id)
+  local b = state.buy
+  if b and b.line.own and b.stage == "quoted" and (id or b.line.id) == b.line.id then letGo() end
+  for k, it in pairs(cons.items) do
+    if (id or k) == k then unread(it) end
+  end
+  if not id then cons.notes = {} end
+end
 
 -- Selling ----------------------------------------------------------------------------------------------------
 
@@ -467,7 +564,7 @@ events:SetScript("OnEvent", function(_, event, a1, a2)
   elseif event == "COMMODITY_PRICE_UPDATED" then   -- (unit price, total price), quoted again while the quote is open
     local quote = b and not b.line.auctionID and b.stage ~= "buying"
     if not quote then return end
-    if not Core.vendorQuoteOk(b.line, a2, db.min) then
+    if not pays(b.line, a2) then
       C_AuctionHouse.CancelCommoditiesPurchase()
       return finish(b, false)
     end
@@ -488,6 +585,7 @@ events:SetScript("OnEvent", function(_, event, a1, a2)
     elseif b then
       letGo()
     end
+    for _, it in pairs(cons.items) do unread(it) end
     C_Timer.After(0, ns.render)
   elseif event == "MERCHANT_SHOW" then
     state.merchant = true
