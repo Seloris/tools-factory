@@ -25,6 +25,19 @@ A WoW Forever player on the EU Horde Normal auction house comes here to pick whi
 
 - **FR-12** — No text of the board is cut, and the page never scrolls sideways: on a window too narrow for every column the board scrolls inside its own frame.
 
+## Export to the addon
+
+- **FR-13** — Each row has a checkbox, above its rank, labelled « Cocher {mob} », its whole cell clickable, that ticks the mob without opening or closing its detail. The ticked mobs survive a filter change, a sort change and a page reload; they stay in this browser, not in the URL. A stored mob that the data no longer holds is ignored; when the browser's storage is blocked or unreadable the board still works, the ticks then lasting until the page closes.
+- **FR-14** — Above the board, « Exporter vers l'addon (N) », N the number of ticked mobs, copies the export text to the clipboard and confirms the copy; it is disabled when no mob is ticked. When the copy fails, the text is shown, selected, to copy by hand. The confirmation or that text stays until the ticks, the sort or the « Dépeçage » switch change. The export and N hold every ticked mob, those the filters hide or the page does not show yet included.
+- **FR-15** — « Tout décocher », beside it, unticks every mob, hidden ones included, without asking, and confirms it; it is disabled when no mob is ticked.
+- **FR-16** — The export text is the contract with the addon that reads it: plain text, its first line `SELOFARM1` (the format's name and version), then one line per ticked mob, `{npc id};{mob name}`, in the board's current sort order, each npc id once; lines are separated by a line feed, with none after the last; a reader also accepts a carriage return before each line feed, which a copy or a paste may add. The name is everything after the first `;`: the game database's English name alone, with no tag, level nor zone, so that the addon can target by name.
+
+```
+SELOFARM1
+2979;Venture Co. Supervisor
+3;Flesh Eater
+```
+
 ## Mob drawer
 
 - **FR-10** — A click on a mob opens a drawer: name, zone, levels, elite or not, spawns, gold per 100 kills and AH share, then « Ce que donnent 100 kills »: loot and skins in two groups, each line its item (tagged « quête » when it is a quest item), drop rate (marked estimate), units, price of one unit, units for sale (« En vente », as on the board), sales per day (marked estimate), and earnings, tagged « vendeur » when no unit goes to the auction house; a coin and vendor-value line; a Wowhead link for the mob; ✕ or Escape closes it.

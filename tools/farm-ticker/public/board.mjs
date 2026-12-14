@@ -1,4 +1,4 @@
-// The board's pure rules: filter chips, search, sort, URL state, money. Shared by the page and the tests.
+// The board's pure rules: filter chips, search, sort, URL state, ticked mobs and their export, money. Shared by the page and the tests.
 
 // FR-03: a mob passes when it matches any chip of each group in use.
 export const CHIPS = [
@@ -81,6 +81,28 @@ export function writeState(state) {
   if (state.mob) p.set('mob', String(state.mob));
   const query = p.toString();
   return query ? `?${query}` : '';
+}
+
+// FR-13: the ticked mobs' ids, from their stored JSON (null when absent); anything unreadable or unknown is ignored.
+export function readTicked(stored, mobs) {
+  let ids;
+  try { ids = JSON.parse(stored); } catch { /* malformed: nothing ticked */ }
+  const known = new Set(mobs.map((m) => m.id));
+  return new Set(Array.isArray(ids) ? ids.filter((id) => known.has(id)) : []);
+}
+
+// FR-16: the contract with the addon.
+export function exportText(rows, ticked, key, dir) {
+  const picked = sortRows(rows.filter((r) => ticked.has(r.mob.id)), key, dir);
+  return ['SELOFARM1', ...picked.map(({ mob }) => `${mob.id};${mob.n}`)].join('\n');
+}
+
+// rows: every mob's. FR-14: the filters narrow what is visible, never what is exported.
+export function boardView(rows, { chips, q }, ticked, { key, dir }) {
+  return {
+    visible: sortRows(rows.filter((r) => passesChips(r.mob, chips) && matchesSearch(r, q)), key, dir),
+    text: exportText(rows, ticked, key, dir),
+  };
 }
 
 // Copper as « 12g 34s 56c »; copper left out from 1 gold.

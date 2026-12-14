@@ -1,5 +1,5 @@
 import { mobProfit } from './profit.mjs';
-import { CHIPS, SORTS, passesChips, matchesSearch, sortRows, readState, writeState, formatMoney, topDrops } from './board.mjs';
+import { CHIPS, SORTS, readState, writeState, formatMoney, topDrops, readTicked, boardView } from './board.mjs';
 
 const T = {
   tagline: "Quoi farmer, d'après l'hôtel des ventes · WoW Forever",
@@ -41,9 +41,17 @@ const T = {
   vendorMisc: 'Autres objets au marchand',
   estimate: '≈ : estimation (tables de butin 1.12, ventes estimées par TradeSkillMaster).',
   wowhead: 'Voir sur Wowhead',
+  tick: (name) => `Cocher ${name}`,
+  exportTicked: (n) => `Exporter vers l'addon (${n.toLocaleString('fr-FR')})`,
+  untickAll: 'Tout décocher',
+  unticked: 'Tous les monstres sont décochés.',
+  copied: (n) => (n > 1 ? `${n.toLocaleString('fr-FR')} monstres copiés dans le presse-papiers.` : '1 monstre copié dans le presse-papiers.'),
+  copyFailed: 'La copie a échoué : copiez le texte ci-dessous à la main.',
+  exportLabel: "Texte à copier pour l'addon",
 };
 const PAGE = 100;
 const STALE_MS = 2 * 3600 * 1000;
+const TICKED_KEY = 'farm-ticker.ticked';
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...children) => {
@@ -67,6 +75,7 @@ let rows = [];
 let state = readState(location.search);
 let sort = { key: 'gold', dir: 'desc' };
 let shown = PAGE;
+let ticked = new Set();
 
 function syncUrl() {
   history.replaceState(null, '', location.pathname + writeState(state));
@@ -119,6 +128,7 @@ function renderHead() {
         onclick: () => {
           sort = sort.key === col ? { key: col, dir: sort.dir === 'asc' ? 'desc' : 'asc' } : { key: col, dir: SORTS[col].first };
           render();
+          renderExport();
           document.querySelector(`#board .col-${col} .sort`).focus({ preventScroll: true }); // the header was rebuilt
         } }));
     } else if (col === 'drops') {
@@ -139,17 +149,63 @@ function dropsCell(profit) {
     figure(T.head.stock, stock(l)), figure(T.head.sold, sold(l)), figure(T.head.earned, money(l.earned)))));
 }
 
+// Called when the ticks or the order may have changed: the last copy is stale, its message goes.
+function renderExport() {
+  $('export-bar').hidden = false;
+  $('export').textContent = T.exportTicked(ticked.size);
+  $('export').disabled = $('untick').disabled = ticked.size === 0;
+  $('export-status').textContent = '';
+  $('export-text').hidden = true;
+}
+
+function saveTicked() {
+  try { localStorage.setItem(TICKED_KEY, JSON.stringify([...ticked])); } catch { /* storage blocked: the ticks last until the page closes */ }
+}
+
+function loadTicked() {
+  let stored = null;
+  try { stored = localStorage.getItem(TICKED_KEY); } catch { /* storage blocked */ }
+  ticked = readTicked(stored, data.mobs);
+}
+
+async function exportTicked() {
+  renderExport();
+  const n = ticked.size;
+  const { text } = boardView(rows, state, ticked, sort);
+  try {
+    await navigator.clipboard.writeText(text); // no clipboard at all outside https and localhost: it throws too
+    $('export-status').textContent = T.copied(n);
+  } catch {
+    $('export-status').textContent = T.copyFailed;
+    $('export-text').value = text;
+    $('export-text').hidden = false;
+    $('export-text').select();
+  }
+}
+
+function rankCell(mob, rank) {
+  const box = el('input', { type: 'checkbox', className: 'check', checked: ticked.has(mob.id), ariaLabel: T.tick(mob.n),
+    onchange: (e) => {
+      if (e.target.checked) ticked.add(mob.id);
+      else ticked.delete(mob.id);
+      saveTicked();
+      renderExport();
+    } });
+  // The row opens the mob's detail on a click: not from this cell.
+  return el('td', { className: 'num col-rank', onclick: (e) => e.stopPropagation() }, el('label', { className: 'tick' }, box, String(rank)));
+}
+
 function render() {
   renderChips();
   renderHead();
-  const visible = sortRows(rows.filter((r) => passesChips(r.mob, state.chips) && matchesSearch(r, state.q)), sort.key, sort.dir);
+  const { visible } = boardView(rows, state, ticked, sort);
   $('intro').textContent = T.intro(visible.length, T.columns[sort.key], sort.dir);
   $('empty').textContent = T.empty;
   $('empty').hidden = visible.length > 0;
   const body = document.querySelector('#board tbody');
   body.replaceChildren(...visible.slice(0, shown).map(({ mob, profit }, i) => {
     const tr = el('tr', { onclick: () => openDrawer(mob.id) },
-      el('td', { className: 'num col-rank', textContent: String(i + 1) }),
+      rankCell(mob, i + 1),
       el('td', { className: 'col-name' },
         el('button', { type: 'button', className: 'mob-link', textContent: mob.n }),
         mob.e ? el('span', { className: 'badge', textContent: T.elite }) : null,
@@ -221,6 +277,7 @@ function update(change) {
   if (skinningChanged) computeRows();
   syncUrl();
   render();
+  if (skinningChanged) renderExport();
   if (skinningChanged && state.mob) openDrawer(state.mob);
 }
 
@@ -231,6 +288,8 @@ async function start() {
   $('search').value = state.q;
   $('skinning').checked = state.skinning;
   $('skinning-label').textContent = T.skinning;
+  $('untick').textContent = T.untickAll;
+  $('export-text').ariaLabel = T.exportLabel;
   try {
     const res = await fetch('/api/board');
     if (!res.ok) throw new Error(String(res.status));
@@ -241,15 +300,26 @@ async function start() {
   }
   renderHeader();
   computeRows();
+  loadTicked();
   render();
+  renderExport();
   if (state.mob) openDrawer(state.mob);
 
   $('search').addEventListener('input', (e) => update({ q: e.target.value }));
   $('skinning').addEventListener('change', (e) => update({ skinning: e.target.checked }));
   $('more').addEventListener('click', () => { shown += PAGE; render(); });
+  $('export').addEventListener('click', exportTicked);
+  $('untick').addEventListener('click', () => {
+    ticked.clear();
+    saveTicked();
+    render();
+    renderExport();
+    $('export-status').textContent = T.unticked;
+    $('export-status').focus(); // both buttons are now disabled
+  });
   $('drawer').addEventListener('close', () => { state.mob = null; syncUrl(); });
   document.addEventListener('keydown', (e) => {
-    if (e.key !== '/' || $('drawer').open || e.target.closest?.('input, textarea, select')) return;
+    if (e.key !== '/' || $('drawer').open || e.target.closest?.('input:not([type=checkbox]), textarea, select')) return;
     e.preventDefault();
     $('search').focus();
   });

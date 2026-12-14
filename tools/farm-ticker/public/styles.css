@@ -63,6 +63,15 @@ th[aria-sort] { color: var(--accent); }
 .coin-s { background: var(--coin-s); }
 .coin-c { background: var(--coin-c); }
 .col-rank { color: var(--text-muted); font-size: var(--label-size); }
+td.col-rank { position: relative; }
+.tick { display: grid; justify-items: end; gap: 3px; cursor: pointer; user-select: none; }
+/* The label takes the whole cell: an easy target for a finger. */
+.tick::before { content: ""; position: absolute; inset: 0; }
+.check { display: grid; place-items: center; width: 20px; height: 20px; margin: 0; cursor: pointer; -webkit-appearance: none; appearance: none; background: var(--control-bg); border: var(--border-width) solid var(--control-border); border-radius: var(--check-radius); transition: background-color 0.12s, border-color 0.12s; }
+.tick:hover .check { border-color: var(--accent); }
+.check::after { content: ""; width: 5px; height: 10px; border: solid var(--accent-text); border-width: 0 2px 2px 0; transform: translateY(-1px) rotate(45deg) scale(0); transition: transform 0.12s; }
+.check:checked { background: var(--accent); border-color: var(--control-border-on); }
+.check:checked::after { transform: translateY(-1px) rotate(45deg) scale(1); }
 .col-name { min-width: 190px; }
 td.col-spawns { font-size: 15px; font-weight: 600; }
 td.col-gold { font-size: 15px; color: var(--gold); }
@@ -80,6 +89,11 @@ td .drop + .drop { margin-top: 2px; }
 .badge-skin { background: var(--accent-soft); color: var(--accent); }
 .badge-warn { margin: 0; background: var(--danger-soft); color: var(--danger); }
 .btn { margin-top: 12px; height: var(--control-h); padding: 0 14px; border: var(--border-width) solid var(--control-border); border-radius: var(--radius-control); background: var(--control-bg); color: var(--text); font: inherit; font-weight: var(--btn-weight); cursor: pointer; }
+.btn:hover:not(:disabled) { border-color: var(--accent); }
+.btn:disabled { opacity: 0.55; cursor: not-allowed; }
+.export-bar { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin-bottom: 12px; }
+.export-bar .btn { margin: 0; }
+#export-text { width: 100%; padding: 8px 10px; resize: vertical; border: var(--border-width) solid var(--control-border); border-radius: var(--radius-control); background: var(--control-bg); color: var(--text); font: inherit; }
 
 dialog#drawer { position: fixed; inset: 0 0 0 auto; margin: 0; width: min(680px, 100vw); height: 100vh; max-height: none; padding: var(--panel-pad); border: 0; border-left: var(--panel-border); background: var(--bg-image) no-repeat var(--pop-bg); color: var(--text); box-shadow: var(--shadow-pop); overflow-y: auto; }
 dialog#drawer::backdrop { background: var(--scrim); backdrop-filter: var(--scrim-blur); }

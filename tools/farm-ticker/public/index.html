@@ -31,6 +31,12 @@
       <input id="search" type="search" autocomplete="off">
     </div>
     <p id="intro" class="muted"></p>
+    <div id="export-bar" class="export-bar" hidden>
+      <button id="export" class="btn" type="button"></button>
+      <button id="untick" class="btn" type="button"></button>
+      <span id="export-status" role="status" tabindex="-1"></span>
+      <textarea id="export-text" rows="6" readonly hidden></textarea>
+    </div>
     <div class="table-wrap">
       <table id="board">
         <thead><tr></tr></thead>
