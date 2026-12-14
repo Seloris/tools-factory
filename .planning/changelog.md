@@ -2,6 +2,9 @@
 
 What changed in the application, for someone who reads no spec. One entry per piece of work that reaches the base branch, written by the work's last commit; never edited afterwards. Newest day first, newest entry first under its day. Format: `- {Added|Changed|Fixed} — {one or two sentences from the user's side: what they can now see or do}.`, then ` ([blueprint](blueprints/{file}))` for a blueprint's work.
 
+## 2026-12-14
+- Added — Farm ticker, a local web page that ranks the mobs worth farming for gold on the WoW Forever EU Horde Normal auction house: gold per 100 kills from coin, vendor sales and auction prices by Umbral Market, skins included with a switch, filters, search, sort and a drawer telling what 100 kills give. ([blueprint](blueprints/2026-12-14-farm-ticker.md))
+
 ## 2026-12-13
 - Added — Stockpile can search any item to buy from Deals and Goods: click a deal card, or the new Buy button of a Goods line (also in its right-click menu), and the auction house shows the item on its buying side, whichever of its tabs was open. Nothing is bought without your own click in the auction house.
 - Added — Deals has a fourth sub-tab, My consumables: a list of the potions, food and other goods you keep a stock of for yourself, each with its target stock. It offers to buy what is missing only when the price is low, 15% under the average market price by default or under a max price you type, and Buy purchases from there without ever paying above that limit. ([blueprint](blueprints/2026-12-13-my-consumables.md))

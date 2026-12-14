@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Farm ticker</title>
+  <link rel="stylesheet" href="skin.css">
+  <link rel="stylesheet" href="overrides.css">
+  <link rel="stylesheet" href="styles.css">
+  <script type="module" src="app.mjs"></script>
+</head>
+<body>
+  <header class="top">
+    <h1>Farm ticker</h1>
+    <p class="house">
+      <span id="house"></span>
+      <span id="prices-time" class="muted"></span>
+      <span id="stale" class="badge badge-warn" hidden></span>
+      <a href="https://umbralmarket.com/forever" target="_blank" rel="noopener">Data by Umbral Market</a>
+    </p>
+    <p id="house-note" class="muted small"></p>
+  </header>
+  <main>
+    <p id="sample-banner" class="banner" role="status" hidden></p>
+    <div class="controls">
+      <div id="chips" class="chips"></div>
+      <input id="search" type="search" autocomplete="off">
+      <label class="switch"><input id="skinning" type="checkbox" role="switch"> <span id="skinning-label"></span></label>
+    </div>
+    <p id="intro" class="muted"></p>
+    <div class="table-wrap">
+      <table id="board">
+        <thead><tr></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <p id="empty" class="muted" hidden></p>
+    <button id="more" class="btn" type="button" hidden></button>
+  </main>
+  <dialog id="drawer" aria-labelledby="drawer-title"></dialog>
+</body>
+</html>

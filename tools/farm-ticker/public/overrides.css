@@ -1,0 +1,7 @@
+/* The project's own token values, loaded after skin.css (never edit skin.css: switching skins rewrites it). */
+:root {
+  --chip-h: 28px;
+  --chip-x-size: 22px;
+  --figure-size: 18px;
+  --section-size: 15px;
+}
