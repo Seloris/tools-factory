@@ -3,6 +3,7 @@
 What changed in the application, for someone who reads no spec. One entry per piece of work that reaches the base branch, written by the work's last commit; never edited afterwards. Newest day first, newest entry first under its day. Format: `- {Added|Changed|Fixed} — {one or two sentences from the user's side: what they can now see or do}.`, then ` ([blueprint](blueprints/{file}))` for a blueprint's work.
 
 ## 2026-12-14
+- Changed — Farm ticker has a new dark gold look, and its table tells far more without opening a mob: the spawn count now sits right beside the name, with the skins' part of the gold, the coin, and for each of the three best drops its rate, unit price, sales per day and earnings.
 - Added — Farm ticker, a local web page that ranks the mobs worth farming for gold on the WoW Forever EU Horde Normal auction house: gold per 100 kills from coin, vendor sales and auction prices by Umbral Market, skins included with a switch, filters, search, sort and a drawer telling what 100 kills give. ([blueprint](blueprints/2026-12-14-farm-ticker.md))
 
 ## 2026-12-13

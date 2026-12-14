@@ -11,7 +11,10 @@
 </head>
 <body>
   <header class="top">
-    <h1>Farm ticker</h1>
+    <div class="brand">
+      <h1>Farm ticker</h1>
+      <p id="tagline"></p>
+    </div>
     <p class="house">
       <span id="house"></span>
       <span id="prices-time" class="muted"></span>
@@ -24,8 +27,8 @@
     <p id="sample-banner" class="banner" role="status" hidden></p>
     <div class="controls">
       <div id="chips" class="chips"></div>
-      <input id="search" type="search" autocomplete="off">
       <label class="switch"><input id="skinning" type="checkbox" role="switch"> <span id="skinning-label"></span></label>
+      <input id="search" type="search" autocomplete="off">
     </div>
     <p id="intro" class="muted"></p>
     <div class="table-wrap">

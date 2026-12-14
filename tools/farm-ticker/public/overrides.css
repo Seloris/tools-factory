@@ -1,7 +1,43 @@
-/* The project's own token values, loaded after skin.css (never edit skin.css: switching skins rewrites it). */
+/* The project's own token values, loaded after skin.css (never edit skin.css: switching skins rewrites it).
+   A dark gold ledger, dark whatever the system's scheme: these values win over both of the skin's schemes. */
 :root {
-  --chip-h: 28px;
+  --font-sans: "Azeret Mono", "Cascadia Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --font-display: "IM Fell English SC", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
+  --font-size: 13px;
+  --title-size: 32px;
+  --title-weight: 400;
+  --label-size: 11px;
+  --label-tracking: 0.08em;
+  --label-transform: uppercase;
+  --bg: #0b0a08;
+  --bg-image: radial-gradient(1200px 520px at 12% -10%, rgba(227,179,79,.13), transparent 60%), radial-gradient(900px 500px at 100% 0, rgba(205,135,86,.07), transparent 60%), linear-gradient(#110f0b, var(--bg) 520px);
+  --surface: #110f0b;
+  --surface-2: #1d1811;
+  --border: #2a2419;
+  --control-bg: #15120d;
+  --control-border: #3d3424;
+  --text: #ede3c9;
+  --text-soft: #bdb090;
+  --text-muted: #998d6f;
+  --accent: #e3b34f;
+  --accent-text: #1a1408;
+  --focus: var(--accent);
+  --gold: #f8dc83;
+  --row-hover: rgba(227,179,79,.055);
+  --danger: #ff8d75;
+  --danger-soft: #2c1611;
+  --scrim: rgba(5,4,3,.7);
+  --scrim-blur: blur(4px);
+  --coin-size: 8px;
+  --coin-g: radial-gradient(circle at 35% 30%, #fff0b8, #e3b34f 55%, #94691c);
+  --coin-s: radial-gradient(circle at 35% 30%, #fff, #b9bec6 55%, #6d727b);
+  --coin-c: radial-gradient(circle at 35% 30%, #ffd0a8, #c4713a 55%, #6e3714);
+  --page-width: 1440px;
+  --board-width: 1220px;
+  --drop-cols: minmax(0, 1fr) 60px 72px 78px 78px;
+  --chip-h: 31px;
   --chip-x-size: 22px;
-  --figure-size: 18px;
-  --section-size: 15px;
+  --figure-size: 22px;
+  --section-size: 19px;
+  color-scheme: dark;
 }

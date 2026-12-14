@@ -33,7 +33,8 @@ export const SORTS = {
   gold: { value: (r) => r.profit.total, first: 'desc' },
   share: { value: (r) => r.profit.share ?? -1, first: 'desc' },
   skins: { value: (r) => r.profit.skins ?? -1, first: 'desc' },
-  spawns: { value: (r) => r.mob.s, first: 'desc' },
+  coin: { value: (r) => r.profit.coin, first: 'desc' },
+  spawns: { value: (r) => r.mob.s ?? -1, first: 'desc' },
 };
 
 export function sortRows(rows, key, dir) {
@@ -43,6 +44,20 @@ export function sortRows(rows, key, dir) {
     const x = value(a), y = value(b);
     return sign * (typeof x === 'string' ? x.localeCompare(y) : x - y) || a.mob.id - b.mob.id;
   });
+}
+
+// FR-07: the three items earning most. An item from both loot and skins is one drop: its earnings summed,
+// its chance that of getting it from either, marked as a skin.
+export function topDrops(lines) {
+  const byId = new Map();
+  for (const l of lines) {
+    const seen = byId.get(l.id);
+    const skin = l.source === 'skin';
+    byId.set(l.id, seen
+      ? { ...seen, earned: seen.earned + l.earned, chance: 1 - (1 - seen.chance) * (1 - l.chance), skin: seen.skin || skin }
+      : { ...l, skin });
+  }
+  return [...byId.values()].filter((l) => l.earned > 0).sort((a, b) => b.earned - a.earned).slice(0, 3);
 }
 
 // FR-11: chips, search, skinning switch and open mob in the query string; defaults leave it empty.

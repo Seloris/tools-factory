@@ -25,6 +25,13 @@ test('BR-03: no market price means vendor price', () => {
   assert.deepEqual(earnings(3, 10, [0, 50]), { ah: 0, vendor: 30 });
 });
 
+test('a line carries what one unit sells for: the market price when some go to the auction house, else the vendor price', () => {
+  const price = (market) => mobProfit({ c: 0, loot: [[1, 1, 1]] }, items, { 1: market }, true).lines[0].price;
+  assert.equal(price([1000, 5]), 1000);
+  assert.equal(price([1000, 4]), 10);
+  assert.equal(price(undefined), 10);
+});
+
 test('BR-02: coin only', () => {
   const p = mobProfit({ c: 25, g: 0, loot: [] }, items, {}, true);
   assert.equal(p.total, 2500);

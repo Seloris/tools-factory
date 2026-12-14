@@ -41,7 +41,7 @@ export function mobProfit(mob, items, prices, skinning) {
       const share = part.units / units;
       if (source === 'skin') skins += earned * share;
       lines.push({ id: entry.id, name, source, chance: part.chance, units: Math.round(part.units * 100) / 100,
-        sold: price ? price[1] : null, earned: Math.round(earned * share), auction: e.ah > 0 });
+        price: e.ah > 0 ? price[0] : vendor, sold: price ? price[1] : null, earned: Math.round(earned * share), auction: e.ah > 0 });
     }
   }
   const coin = mob.c * KILLS;

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { passesChips, matchesSearch, sortRows, readState, writeState, formatMoney } from '../public/board.mjs';
+import { passesChips, matchesSearch, sortRows, readState, writeState, formatMoney, topDrops } from '../public/board.mjs';
 
 const boar = { id: 1, n: 'Mottled Boar', z: 'Durotar', l: [1, 2], e: 0, d: 0, s: 64 };
 const monk = { id: 2, n: 'Scarlet Monk', z: 'Scarlet Monastery', l: [35, 36], e: 1, d: 1, s: 26 };
@@ -31,6 +31,22 @@ test('FR-08: sort both ways, name ascending', () => {
   assert.deepEqual(sortRows(rows, 'gold', 'asc').map((r) => r.mob.id), [3, 1, 2]);
   assert.deepEqual(sortRows(rows, 'name', 'asc').map((r) => r.mob.n), ['Ice Thistle Yeti', 'Mottled Boar', 'Scarlet Monk']);
   assert.deepEqual(sortRows(rows, 'spawns', 'desc').map((r) => r.mob.id), [1, 3, 2]);
+});
+
+test('FR-08: sort on coin; spawns descending, an unknown count comes after the known ones', () => {
+  const rows = [boar, { ...monk, s: undefined }, yeti].map((mob, i) => ({ mob, profit: { coin: [5, 9, 1][i] } }));
+  assert.deepEqual(sortRows(rows, 'coin', 'desc').map((r) => r.mob.id), [2, 1, 3]);
+  assert.deepEqual(sortRows(rows, 'spawns', 'desc').map((r) => r.mob.id), [1, 3, 2]);
+});
+
+test('FR-07: the three drops earning most, an item from loot and skins once, marked as a skin', () => {
+  const line = (id, source, earned, chance = 0.1) => ({ id, source, earned, chance });
+  const lines = [line(1, 'loot', 50, 0.2), line(2, 'loot', 40), line(3, 'loot', 30), line(1, 'skin', 20, 0.5), line(4, 'skin', 45), line(5, 'loot', 0)];
+  assert.deepEqual(topDrops(lines).map((l) => [l.id, l.earned, l.skin]), [[1, 70, true], [4, 45, true], [2, 40, false]]);
+  // Either source gives it: 1 - 0.8 × 0.5.
+  assert.ok(Math.abs(topDrops(lines)[0].chance - 0.6) < 1e-9);
+  assert.equal(topDrops(lines)[1].chance, 0.1);
+  assert.deepEqual(topDrops([line(5, 'loot', 0)]), []);
 });
 
 test('FR-11: defaults give an empty query; state round trips', () => {

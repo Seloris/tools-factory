@@ -1,7 +1,8 @@
 import { mobProfit } from './profit.mjs';
-import { CHIPS, SORTS, passesChips, matchesSearch, sortRows, readState, writeState, formatMoney } from './board.mjs';
+import { CHIPS, SORTS, passesChips, matchesSearch, sortRows, readState, writeState, formatMoney, topDrops } from './board.mjs';
 
 const T = {
+  tagline: "Quoi farmer, d'après l'hôtel des ventes · WoW Forever",
   houseNote: '* Règles du royaume déduites par la source des prix (Normal = PvE).',
   pricesAt: (date, age) => `Prix du ${date} (${age})`,
   ageMin: (n) => `il y a ${n} min`,
@@ -16,8 +17,8 @@ const T = {
   search: 'Monstre, zone ou objet…  ( / )',
   searchLabel: 'Rechercher un monstre, une zone ou un objet',
   skinning: 'Dépeçage',
-  intro: (n, column, dir) => `${n.toLocaleString('fr-FR')} ${n > 1 ? 'monstres, classés' : 'monstre, classé'} par « ${column} » (${dir === 'asc' ? 'croissant' : 'décroissant'}). L'or pour 100 kills compte les pièces, les objets vendus au marchand et les ventes à l'hôtel des ventes (moins la taxe de 5 %, dans la limite des ventes du jour). Taux de drop et rendements de dépeçage sont des estimations d'après les tables de butin 1.12 ; les objets propres à Forever n'y figurent pas.`,
-  columns: { rank: '#', name: 'Monstre', gold: 'Or / 100 kills', share: 'Part HV', skins: 'Dépeçage', drops: 'Meilleurs drops', spawns: 'Spawns' },
+  intro: (n, column, dir) => `${n.toLocaleString('fr-FR')} ${n > 1 ? 'monstres, classés' : 'monstre, classé'} par « ${column} » (${dir === 'asc' ? 'croissant' : 'décroissant'}). L'or pour 100 kills compte les pièces, les objets vendus au marchand et les ventes à l'hôtel des ventes (moins la taxe de 5 %, dans la limite des ventes du jour). ≈ : estimation ; taux de drop, rendements de dépeçage et spawns viennent des tables 1.12 (les objets propres à Forever n'y figurent pas), les ventes par jour de TradeSkillMaster. Cliquez sur un monstre pour son butin complet.`,
+  columns: { rank: '#', name: 'Monstre', gold: 'Or / 100 kills', share: 'Part HV', skins: 'Dépeçage', coin: 'Pièces', drops: 'Meilleurs drops', spawns: 'Spawns ≈' },
   levels: ([min, max]) => (min === max ? `niv. ${min}` : `niv. ${min}–${max}`),
   skinMark: 'dépeçage',
   more: (n) => `Afficher plus (${n.toLocaleString('fr-FR')} restants)`,
@@ -25,16 +26,18 @@ const T = {
   close: 'Fermer',
   elite: 'Élite',
   nonElite: 'Non-élite',
-  spawns: (n) => `${n} spawns`,
+  spawns: (n) => (n == null ? 'spawns inconnus' : `≈ ${n} spawn${n > 1 ? 's' : ''}`),
+  spawnsUnknown: 'Nombre de spawns inconnu',
+  skinsPart: (n) => `${n} % de l'or`,
   give: 'Ce que donnent 100 kills',
   lootGroup: 'Butin',
   skinGroup: 'Dépeçage',
   skinOff: 'Dépeçage désactivé.',
   notSkinnable: 'Ne se dépèce pas.',
   noLoot: 'Aucun objet notable.',
-  head: { item: 'Objet', chance: 'Drop ≈', units: 'Unités', sold: 'Ventes / jour ≈', earned: 'Gain' },
+  head: { item: 'Objet', chance: 'Drop ≈', units: 'Unités', price: 'Prix', sold: 'Ventes/j ≈', earned: 'Gain' },
   vendor: 'vendeur',
-  coins: (coin, misc) => `Pièces : ${coin} · Autres objets au marchand : ${misc}`,
+  vendorMisc: 'Autres objets au marchand',
   estimate: '≈ : estimation (tables de butin 1.12, ventes estimées par TradeSkillMaster).',
   wowhead: 'Voir sur Wowhead',
 };
@@ -49,6 +52,12 @@ const el = (tag, props = {}, ...children) => {
 };
 const pct = (x) => `${(x * 100).toLocaleString('fr-FR', { maximumSignificantDigits: 2 })} %`;
 const num = (x) => x.toLocaleString('fr-FR', { maximumFractionDigits: x < 10 ? 1 : 0 });
+
+// The amount with a coin dot for each unit; its letter stays in the text, for a copy or a screen reader.
+const money = (copper) => el('span', { className: 'money' }, ...formatMoney(copper).split(' ').map((part, i) =>
+  el('span', {}, (i ? ' ' : '') + part.slice(0, -1), el('span', { className: `coin coin-${part.at(-1)}`, textContent: part.at(-1) }))));
+const vendorBadge = (line) => (line.auction ? null : el('span', { className: 'badge', textContent: T.vendor }));
+const sold = (line) => (line.sold === null ? '—' : `≈ ${num(line.sold)}`);
 
 let data = null;
 let rows = [];
@@ -65,6 +74,7 @@ function computeRows() {
 }
 
 function renderHeader() {
+  $('tagline').textContent = T.tagline;
   $('house').textContent = `${data.house.label}${data.house.inferred ? '*' : ''}`;
   $('house-note').textContent = T.houseNote;
   const minutes = Math.max(0, Math.round((Date.now() - data.prices.ts) / 60000));
@@ -96,34 +106,34 @@ function renderChips() {
 function renderHead() {
   const tr = document.querySelector('#board thead tr');
   tr.replaceChildren();
-  const cols = ['rank', 'name', 'gold', 'share', 'skins', 'drops', 'spawns'];
+  const cols = ['rank', 'name', 'spawns', 'gold', 'share', 'skins', 'coin', 'drops'];
   for (const col of cols) {
     const th = el('th', { scope: 'col', className: `col-${col}` });
     if (SORTS[col]) {
       if (sort.key === col) th.ariaSort = sort.dir === 'asc' ? 'ascending' : 'descending';
-      const arrow = sort.key === col ? (sort.dir === 'asc' ? ' ▲' : ' ▼') : '';
+      const arrow = sort.key === col ? (sort.dir === 'asc' ? ' ↑' : ' ↓') : '';
       th.append(el('button', { type: 'button', className: 'sort', textContent: T.columns[col] + arrow,
         onclick: () => {
           sort = sort.key === col ? { key: col, dir: sort.dir === 'asc' ? 'desc' : 'asc' } : { key: col, dir: SORTS[col].first };
           render();
+          document.querySelector(`#board .col-${col} .sort`).focus({ preventScroll: true }); // the header was rebuilt
         } }));
+    } else if (col === 'drops') {
+      const { chance, price, sold: perDay, earned } = T.head;
+      // Screen readers get each figure's label in its cell (dropsCell), not all of them in the header.
+      th.append(el('div', { className: 'drop' }, el('span', { textContent: T.columns.drops }),
+        ...[chance, price, perDay, earned].map((h) => el('span', { ariaHidden: 'true', textContent: h }))));
     } else th.textContent = T.columns[col];
     tr.append(th);
   }
 }
 
 function dropsCell(profit) {
-  // An item from both loot and skins is one drop: its two lines summed, marked as a skin if either is.
-  const byId = new Map();
-  for (const l of profit.lines) {
-    const seen = byId.get(l.id);
-    if (seen) byId.set(l.id, { ...seen, earned: seen.earned + l.earned, skin: seen.skin || l.source === 'skin' });
-    else byId.set(l.id, { ...l, skin: l.source === 'skin' });
-  }
-  const top = [...byId.values()].filter((l) => l.earned > 0).sort((a, b) => b.earned - a.earned).slice(0, 3);
-  return el('td', { className: 'col-drops' }, ...top.map((l) => el('span', { className: 'drop' },
-    l.name, ' ', el('span', { className: 'muted' }, `≈ ${pct(l.chance)}`),
-    l.skin ? el('span', { className: 'badge', textContent: T.skinMark }) : null)));
+  const figure = (label, value) => el('span', {}, el('span', { className: 'sr-only', textContent: ` ${label} : ` }), value);
+  return el('td', { className: 'col-drops' }, ...topDrops(profit.lines).map((l) => el('div', { className: 'drop' },
+    el('span', { className: 'drop-name' }, l.name, l.skin ? el('span', { className: 'badge badge-skin', textContent: T.skinMark }) : null, vendorBadge(l)),
+    figure(T.head.chance, `≈ ${pct(l.chance)}`), figure(T.head.price, money(l.price)),
+    figure(T.head.sold, sold(l)), figure(T.head.earned, money(l.earned)))));
 }
 
 function render() {
@@ -139,12 +149,15 @@ function render() {
       el('td', { className: 'num col-rank', textContent: String(i + 1) }),
       el('td', { className: 'col-name' },
         el('button', { type: 'button', className: 'mob-link', textContent: mob.n }),
-        el('span', { className: 'muted small block', textContent: `${mob.z} · ${T.levels(mob.l)}${mob.e ? ` · ${T.elite}` : ''}` })),
-      el('td', { className: 'num col-gold', textContent: formatMoney(profit.total) }),
+        mob.e ? el('span', { className: 'badge', textContent: T.elite }) : null,
+        el('span', { className: 'muted small block' }, `${mob.z} · `, el('span', { className: 'nowrap', textContent: T.levels(mob.l) }))),
+      el('td', { className: 'num col-spawns' }, mob.s == null ? el('abbr', { title: T.spawnsUnknown, textContent: '?' }) : String(mob.s)),
+      el('td', { className: 'num col-gold' }, money(profit.total)),
       el('td', { className: 'num col-share', textContent: profit.share === null ? '—' : `${profit.share} %` }),
-      el('td', { className: 'num col-skins', textContent: profit.skins === null ? '—' : formatMoney(profit.skins) }),
-      dropsCell(profit),
-      el('td', { className: 'num col-spawns', textContent: String(mob.s) }));
+      el('td', { className: 'num col-skins' }, ...(profit.skins === null ? ['—'] : [money(profit.skins),
+        profit.total > 0 ? el('span', { className: 'muted small block', textContent: T.skinsPart(Math.round((profit.skins / profit.total) * 100)) }) : null])),
+      el('td', { className: 'num col-coin' }, money(profit.coin)),
+      dropsCell(profit));
     return tr;
   }));
   const left = visible.length - shown;
@@ -159,8 +172,9 @@ function lineTable(lines) {
       el('td', { textContent: l.name }),
       el('td', { className: 'num', textContent: `≈ ${pct(l.chance)}` }),
       el('td', { className: 'num', textContent: num(l.units) }),
-      el('td', { className: 'num', textContent: l.sold === null ? '—' : `≈ ${num(l.sold)}` }),
-      el('td', { className: 'num' }, formatMoney(l.earned), l.auction ? null : el('span', { className: 'badge', textContent: T.vendor }))))));
+      el('td', { className: 'num' }, money(l.price)),
+      el('td', { className: 'num', textContent: sold(l) }),
+      el('td', { className: 'num' }, money(l.earned), vendorBadge(l))))));
 }
 
 function openDrawer(id) {
@@ -181,14 +195,14 @@ function openDrawer(id) {
       el('button', { type: 'button', className: 'btn-icon', textContent: '✕', ariaLabel: T.close, onclick: () => dialog.close() })),
     el('p', { className: 'muted', textContent: [mob.z, T.levels(mob.l), mob.e ? T.elite : T.nonElite, T.spawns(mob.s)].join(' · ') }),
     el('div', { className: 'figures' },
-      el('div', {}, el('span', { className: 'muted small block', textContent: T.columns.gold }), el('strong', { textContent: formatMoney(profit.total) })),
+      el('div', {}, el('span', { className: 'muted small block', textContent: T.columns.gold }), el('strong', {}, money(profit.total))),
       el('div', {}, el('span', { className: 'muted small block', textContent: T.columns.share }), el('strong', { textContent: profit.share === null ? '—' : `${profit.share} %` }))),
     el('h3', { textContent: T.give }),
     el('h4', { textContent: T.lootGroup }),
     loot.length ? lineTable(loot) : el('p', { className: 'muted', textContent: T.noLoot }),
     el('h4', { textContent: T.skinGroup }),
     skinPart ? el('p', { className: 'muted', textContent: skinPart }) : lineTable(skins),
-    el('p', { textContent: T.coins(formatMoney(profit.coin), formatMoney(profit.vendorMisc)) }),
+    el('p', {}, `${T.columns.coin} : `, money(profit.coin), ` · ${T.vendorMisc} : `, money(profit.vendorMisc)),
     el('p', { className: 'muted small', textContent: T.estimate }),
     el('a', { href: `https://www.wowhead.com/classic/npc=${mob.id}`, target: '_blank', rel: 'noopener', textContent: T.wowhead }));
   if (!dialog.open) dialog.showModal();

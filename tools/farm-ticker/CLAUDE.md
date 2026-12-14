@@ -32,7 +32,11 @@ demo_port: 4315
 
 ## Design
 
-Skin `pro` (dense rows, tabular numbers): its tokens are `public/skin.css`, copied as is from the plugin, never edited; the project's values go in `public/overrides.css`, loaded after it. Styles read the tokens only. The board is a data table: numbers right-aligned in tabular figures, one row per mob.
+Skin `pro` (dense rows, tabular numbers): its tokens are `public/skin.css`, copied as is from the plugin, never edited; the project's values go in `public/overrides.css`, loaded after it. Styles read the tokens only.
+
+- **Look:** a dark gold ledger, close to farm-ticker.vercel.app's: near-black warm background, cream text, gold accent, monospace text, a small-caps serif for titles, uppercase spaced column headers, hairline rows. It is dark whatever the system's scheme (the tokens of `overrides.css` win over both of the skin's). Nothing is copied or linked from that site: fonts are the system's, no web font, no item icon.
+- **Money** shows as amounts followed by a gold, silver or copper dot drawn in CSS; the unit's letter stays in the text for a screen reader or a copy.
+- **The board** is a data table, one row per mob, numbers right-aligned in tabular figures; what helps choose a mob is in the row, the drawer keeps what cannot fit. A name wraps, never an ellipsis. Its width is at least `--board-width`: under it the board scrolls in its own frame, from 1280 px its header sticks to the window.
 
 ## Testing
 
