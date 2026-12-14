@@ -5,7 +5,7 @@ export const FEED_URL = 'https://umbralmarket.com/api/forever/v1/items?region=eu
 export const USER_AGENT = 'selo-farm-ticker/1.0 (local tool)';
 const HOUR = 3600 * 1000;
 
-// Umbral's compact answer -> { ts (ms), sample: false, rows: { id: [market, soldPerDay] } }, plain items of ours only.
+// Umbral's compact answer -> { ts (ms), sample: false, rows: { id: [market, soldPerDay, stock (null: unknown)] } }, plain items of ours only.
 export function parseFeed(body, ids) {
   const at = Object.fromEntries((body?.fields ?? []).map((f, i) => [f, i]));
   for (const field of ['id', 'bkey', 'mkt', 'sold_per_day']) {
@@ -16,7 +16,8 @@ export function parseFeed(body, ids) {
   for (const r of body.rows) {
     const id = r[at.id];
     if (r[at.bkey] !== '' || !ids.has(id)) continue; // a variant (« of the Bear ») keeps its own price
-    rows[id] = [Math.round(Number(r[at.mkt]) || 0), Number(r[at.sold_per_day]) || 0];
+    const stock = parseFloat(r[at.qty]); // shown only: a feed without it still gives the prices
+    rows[id] = [Math.round(Number(r[at.mkt]) || 0), Number(r[at.sold_per_day]) || 0, Number.isFinite(stock) ? stock : null];
   }
   return { ts: body.ts * 1000, sample: false, rows };
 }
@@ -27,7 +28,7 @@ export function samplePrices(items, now) {
   for (const [id, [, vendor, vendorOnly]] of Object.entries(items)) {
     if (vendorOnly) continue;
     const hash = Math.imul(Number(id), 2654435761) >>> 0;
-    rows[id] = [Math.max(vendor, 1) * (2 + (hash % 7)), hash % 41];
+    rows[id] = [Math.max(vendor, 1) * (2 + (hash % 7)), hash % 41, hash % 503];
   }
   return { ts: now, sample: true, rows };
 }

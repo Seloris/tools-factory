@@ -12,7 +12,7 @@ export function earnings(units, vendor, price) {
 }
 
 // BR-02, BR-04, BR-05. mob: { c: coin per kill, g / gs: vendor value per kill of its rare unlisted loot / skins,
-// loot / skin: [[itemId, chance, units per kill]] }; items: { id: [name, vendor, vendorOnly] }; prices: { id: [market, sold] }.
+// loot / skin: [[itemId, chance, units per kill]] }; items: { id: [name, vendor, vendorOnly, quest] }; prices: { id: [market, sold, stock] }.
 export function mobProfit(mob, items, prices, skinning) {
   const byItem = new Map();
   const collect = (list, source) => {
@@ -28,7 +28,7 @@ export function mobProfit(mob, items, prices, skinning) {
   const lines = [];
   let ah = 0, goods = 0, skins = 0;
   for (const entry of byItem.values()) {
-    const [name, vendor, vendorOnly] = items[entry.id];
+    const [name, vendor, vendorOnly, quest] = items[entry.id];
     const price = vendorOnly ? null : prices[entry.id];
     const units = (entry.loot?.units ?? 0) + (entry.skin?.units ?? 0);
     const e = earnings(units, vendor, price);
@@ -40,8 +40,8 @@ export function mobProfit(mob, items, prices, skinning) {
       if (!part) continue;
       const share = part.units / units;
       if (source === 'skin') skins += earned * share;
-      lines.push({ id: entry.id, name, source, chance: part.chance, units: Math.round(part.units * 100) / 100,
-        price: e.ah > 0 ? price[0] : vendor, sold: price ? price[1] : null, earned: Math.round(earned * share), auction: e.ah > 0 });
+      lines.push({ id: entry.id, name, quest: Boolean(quest), source, chance: part.chance, units: Math.round(part.units * 100) / 100,
+        price: e.ah > 0 ? price[0] : vendor, stock: price?.[0] ? price[2] ?? null : null, sold: price ? price[1] : null, earned: Math.round(earned * share), auction: e.ah > 0 });
     }
   }
   const coin = mob.c * KILLS;

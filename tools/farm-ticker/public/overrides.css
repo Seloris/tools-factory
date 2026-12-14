@@ -34,7 +34,7 @@
   --coin-c: radial-gradient(circle at 35% 30%, #ffd0a8, #c4713a 55%, #6e3714);
   --page-width: 1440px;
   --board-width: 1220px;
-  --drop-cols: minmax(0, 1fr) 60px 72px 78px 78px;
+  --drop-cols: minmax(0, 1fr) 60px 72px 66px 78px 78px;
   --chip-h: 31px;
   --chip-x-size: 22px;
   --figure-size: 22px;

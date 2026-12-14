@@ -154,6 +154,7 @@ async function readDump(path) {
   return tables;
 }
 
+// shortcut: condition_id is ignored, so a drop needing a held item (the E'ko) counts for everyone; read it when such a drop misleads the ranking.
 const lootRows = (list) => {
   const map = new Map();
   for (const r of list) {
@@ -173,13 +174,33 @@ export function pack(expected, templates, items) {
   let rare = 0;
   for (const [id, e] of expected) {
     const it = templates.get(id);
-    if (!it || it.class === 12 || e.units <= 0) continue;
+    if (!it || e.units <= 0) continue;
+    if (it.class === 12 && (it.bonding === 1 || it.bonding === 4)) continue; // soulbound on pickup or quest-bound: never sold
     const vendorOnly = it.class === 2 || it.class === 4 || it.Quality === 0;
     if (e.units < (vendorOnly ? 0.005 : 0.0005)) { rare += e.units * it.SellPrice; continue; }
-    items[id] = [it.name, it.SellPrice, vendorOnly ? 1 : 0];
+    items[id] = [it.name, it.SellPrice, vendorOnly ? 1 : 0, ...(it.class === 12 ? [1] : [])]; // the 4th: a quest item
     kept.push([id, round(e.chance, 4), round(e.units, 4)]);
   }
   return { kept, rare };
+}
+
+// farm-profit BR-07: entry -> { spawns, points, zones: Map(name -> count), instanceType }. A point shared by n mobs is
+// 1/n spawn of each in `spawns` (rounded, at least 1); `points` and `zones` count it whole for each.
+export function spawnPlaces(creatures, entriesOf, placeOf) {
+  const places = new Map();
+  for (const c of creatures) {
+    const entries = entriesOf(c);
+    for (const entry of entries) {
+      const { zone, instanceType } = placeOf(c, entry);
+      const p = places.get(entry) ?? { spawns: 0, points: 0, zones: new Map(), instanceType };
+      p.spawns += 1 / entries.length;
+      p.points++;
+      p.zones.set(zone, (p.zones.get(zone) ?? 0) + 1);
+      places.set(entry, p);
+    }
+  }
+  for (const p of places.values()) p.spawns = Math.max(1, Math.round(round(p.spawns, 6))); // the inner round: float sums of 1/n
+  return places;
 }
 
 async function main([dumpPath, uiMapPath, assignPath, mapPath, factionPath]) {
@@ -216,21 +237,14 @@ async function main([dumpPath, uiMapPath, assignPath, mapPath, factionPath]) {
   }
 
   const templates = new Map(db.creature_template.map((t) => [t.Entry, t]));
-  const places = new Map(); // entry -> { spawns, zones: Map(name -> count), instanceType }
-  for (const c of db.creature) {
-    if (eventGuids.has(c.guid)) continue;
+  const places = spawnPlaces(db.creature.filter((c) => !eventGuids.has(c.guid)), (c) => (c.id ? [c.id] : spawnEntries.get(c.guid) ?? []), (c, entry) => {
+    const t = templates.get(entry);
     const info = maps.get(c.map);
-    for (const entry of c.id ? [c.id] : spawnEntries.get(c.guid) ?? []) {
-      const t = templates.get(entry);
-      const zone = (c.map === 0 || c.map === 1) && t
-        ? zoneAt(boxes, c.map, c.position_x, c.position_y, (t.MinLevel + t.MaxLevel) / 2) ?? info?.MapName_lang
-        : info?.MapName_lang;
-      const p = places.get(entry) ?? { spawns: 0, zones: new Map(), instanceType: Number(info?.InstanceType ?? 0) };
-      p.spawns++;
-      p.zones.set(zone, (p.zones.get(zone) ?? 0) + 1);
-      places.set(entry, p);
-    }
-  }
+    const zone = (c.map === 0 || c.map === 1) && t
+      ? zoneAt(boxes, c.map, c.position_x, c.position_y, (t.MinLevel + t.MaxLevel) / 2) ?? info?.MapName_lang
+      : info?.MapName_lang;
+    return { zone, instanceType: Number(info?.InstanceType ?? 0) };
+  });
 
   const items = {};
 
@@ -241,8 +255,8 @@ async function main([dumpPath, uiMapPath, assignPath, mapPath, factionPath]) {
     const zone = [...place.zones].sort((a, b) => b[1] - a[1])[0][0] ?? '?';
     const coin = Math.round((t.MinLootGold + t.MaxLootGold) / 2);
     const lootList = t.LootId ? [...expectedLoot(loot, refs, t.LootId)] : [];
-    // shortcut: an elite with a single spawn is taken for a boss (the encounter table misses many); a lone elite trash mob goes too.
-    const ctx = { boss: bosses.has(t.Entry) || (t.Rank === 1 && place.spawns === 1), factionMember: sideFactions.has(t.Faction), spawns: place.spawns, raidOrPvp: place.instanceType >= 2, zone, coin, hasLoot: lootList.length > 0 };
+    // shortcut: an elite with a single spawn point is taken for a boss (the encounter table misses many); a lone elite trash mob goes too.
+    const ctx = { boss: bosses.has(t.Entry) || (t.Rank === 1 && place.points === 1), factionMember: sideFactions.has(t.Faction), spawns: place.spawns, raidOrPvp: place.instanceType >= 2, zone, coin, hasLoot: lootList.length > 0 };
     if (!isListed(t, ctx)) continue;
     const mob = { id: t.Entry, n: t.Name, z: zone, l: [t.MinLevel, t.MaxLevel], e: t.Rank === 1 ? 1 : 0,
       d: place.instanceType === 1 ? 1 : 0, s: place.spawns, c: coin };

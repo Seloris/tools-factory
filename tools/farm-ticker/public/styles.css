@@ -70,7 +70,7 @@ td.col-gold { font-size: 15px; color: var(--gold); }
 .sort:hover { color: var(--text); }
 th.col-gold, th.col-share, th.col-skins, th.col-coin, th.col-spawns, th.col-rank { text-align: right; }
 .mob-link { border: 0; background: transparent; padding: 0; color: var(--text); font: inherit; font-weight: 600; cursor: pointer; text-align: left; }
-.col-drops { width: 45%; }
+.col-drops { width: 50%; }
 .drop { display: grid; grid-template-columns: var(--drop-cols); gap: 0 8px; align-items: baseline; font-variant-numeric: tabular-nums; }
 .drop > :not(:first-child) { text-align: right; }
 td .drop { font-size: 12px; color: var(--text-soft); }

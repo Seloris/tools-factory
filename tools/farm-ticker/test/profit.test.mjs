@@ -6,6 +6,7 @@ const items = {
   1: ['Light Leather', 10, 0],
   2: ['Worn Sword', 50, 1],
   3: ['Ruined Pelt', 5, 0],
+  4: ['Vulture Gizzard', 7, 0, 1],
 };
 
 test('BR-03: below 5 sales a day every unit goes at vendor price', () => {
@@ -30,6 +31,25 @@ test('a line carries what one unit sells for: the market price when some go to t
   assert.equal(price([1000, 5]), 1000);
   assert.equal(price([1000, 4]), 10);
   assert.equal(price(undefined), 10);
+});
+
+test('a line carries the stock for sale, the gain unchanged by it; null when unknown or without a market price', () => {
+  const line = (market, id = 1) => mobProfit({ c: 0, loot: [[id, 1, 1]] }, items, { [id]: market }, true).lines[0];
+  assert.equal(line([1000, 200, 22]).stock, 22);
+  assert.equal(line([1000, 200, 22]).earned, 95000);
+  assert.equal(line([1000, 200, 0]).stock, 0);
+  assert.equal(line([1000, 4, 22]).stock, 22); // sold to the vendor, still for sale
+  assert.equal(line([1000, 200, null]).stock, null);
+  assert.equal(line([0, 200, 22]).stock, null);
+  assert.equal(line(undefined).stock, null);
+  assert.equal(line([1000, 200, 22], 2).stock, null); // gear: no auction price counted
+});
+
+test('BR-02: a quest item is flagged and earns like any other item', () => {
+  const quest = (market) => mobProfit({ c: 0, loot: [[4, 0.5, 0.5]] }, items, { 4: market }, true).lines[0];
+  assert.deepEqual([quest([1000, 60]).quest, quest([1000, 60]).earned, quest([1000, 60]).auction], [true, 47500, true]);
+  assert.deepEqual([quest([1000, 4]).quest, quest([1000, 4]).earned, quest([1000, 4]).auction], [true, 350, false]);
+  assert.equal(mobProfit({ c: 0, loot: [[1, 1, 1]] }, items, {}, true).lines[0].quest, false);
 });
 
 test('BR-02: coin only', () => {

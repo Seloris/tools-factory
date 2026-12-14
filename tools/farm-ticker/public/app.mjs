@@ -35,8 +35,9 @@ const T = {
   skinOff: 'Dépeçage désactivé.',
   notSkinnable: 'Ne se dépèce pas.',
   noLoot: 'Aucun objet notable.',
-  head: { item: 'Objet', chance: 'Drop ≈', units: 'Unités', price: 'Prix', sold: 'Ventes/j ≈', earned: 'Gain' },
+  head: { item: 'Objet', chance: 'Drop ≈', units: 'Unités', price: 'Prix', stock: 'En vente', sold: 'Ventes/j ≈', earned: 'Gain' },
   vendor: 'vendeur',
+  quest: 'quête',
   vendorMisc: 'Autres objets au marchand',
   estimate: '≈ : estimation (tables de butin 1.12, ventes estimées par TradeSkillMaster).',
   wowhead: 'Voir sur Wowhead',
@@ -57,6 +58,8 @@ const num = (x) => x.toLocaleString('fr-FR', { maximumFractionDigits: x < 10 ? 1
 const money = (copper) => el('span', { className: 'money' }, ...formatMoney(copper).split(' ').map((part, i) =>
   el('span', {}, (i ? ' ' : '') + part.slice(0, -1), el('span', { className: `coin coin-${part.at(-1)}`, textContent: part.at(-1) }))));
 const vendorBadge = (line) => (line.auction ? null : el('span', { className: 'badge', textContent: T.vendor }));
+const questBadge = (line) => (line.quest ? el('span', { className: 'badge', textContent: T.quest }) : null);
+const stock = (line) => (line.stock === null ? '—' : num(line.stock));
 const sold = (line) => (line.sold === null ? '—' : `≈ ${num(line.sold)}`);
 
 let data = null;
@@ -119,10 +122,10 @@ function renderHead() {
           document.querySelector(`#board .col-${col} .sort`).focus({ preventScroll: true }); // the header was rebuilt
         } }));
     } else if (col === 'drops') {
-      const { chance, price, sold: perDay, earned } = T.head;
+      const { chance, price, stock: forSale, sold: perDay, earned } = T.head;
       // Screen readers get each figure's label in its cell (dropsCell), not all of them in the header.
       th.append(el('div', { className: 'drop' }, el('span', { textContent: T.columns.drops }),
-        ...[chance, price, perDay, earned].map((h) => el('span', { ariaHidden: 'true', textContent: h }))));
+        ...[chance, price, forSale, perDay, earned].map((h) => el('span', { ariaHidden: 'true', textContent: h }))));
     } else th.textContent = T.columns[col];
     tr.append(th);
   }
@@ -131,9 +134,9 @@ function renderHead() {
 function dropsCell(profit) {
   const figure = (label, value) => el('span', {}, el('span', { className: 'sr-only', textContent: ` ${label} : ` }), value);
   return el('td', { className: 'col-drops' }, ...topDrops(profit.lines).map((l) => el('div', { className: 'drop' },
-    el('span', { className: 'drop-name' }, l.name, l.skin ? el('span', { className: 'badge badge-skin', textContent: T.skinMark }) : null, vendorBadge(l)),
+    el('span', { className: 'drop-name' }, l.name, l.skin ? el('span', { className: 'badge badge-skin', textContent: T.skinMark }) : null, questBadge(l), vendorBadge(l)),
     figure(T.head.chance, `≈ ${pct(l.chance)}`), figure(T.head.price, money(l.price)),
-    figure(T.head.sold, sold(l)), figure(T.head.earned, money(l.earned)))));
+    figure(T.head.stock, stock(l)), figure(T.head.sold, sold(l)), figure(T.head.earned, money(l.earned)))));
 }
 
 function render() {
@@ -169,10 +172,11 @@ function lineTable(lines) {
   return el('table', { className: 'lines' },
     el('thead', {}, el('tr', {}, ...Object.values(T.head).map((h, i) => el('th', { scope: 'col', className: i ? 'num' : '', textContent: h })))),
     el('tbody', {}, ...lines.map((l) => el('tr', {},
-      el('td', { textContent: l.name }),
+      el('td', {}, l.name, questBadge(l)),
       el('td', { className: 'num', textContent: `≈ ${pct(l.chance)}` }),
       el('td', { className: 'num', textContent: num(l.units) }),
       el('td', { className: 'num' }, money(l.price)),
+      el('td', { className: 'num', textContent: stock(l) }),
       el('td', { className: 'num', textContent: sold(l) }),
       el('td', { className: 'num' }, money(l.earned), vendorBadge(l))))));
 }

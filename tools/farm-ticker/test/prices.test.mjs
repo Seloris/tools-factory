@@ -5,12 +5,12 @@ import { parseFeed, samplePrices, createPriceSource, USER_AGENT } from '../price
 // A hand-written answer in the feed's compact shape (field list, one array per row); not real figures.
 const feed = {
   ts: 1797000000,
-  fields: ['id', 'bkey', 'sfx', 'name', 'minp', 'mkt', 'sold_per_day'],
+  fields: ['id', 'bkey', 'sfx', 'name', 'minp', 'mkt', 'sold_per_day', 'qty'],
   rows: [
-    [2318, '', '', 'Light Leather', 90, 100, 12.5],
-    [2318, '1:2', 'of the Bear', 'Light Leather', 1, 999, 1],
-    [4304, '', '', 'Thick Leather', 400, 450, 3],
-    [99999, '', '', 'Not ours', 1, 1, 1],
+    [2318, '', '', 'Light Leather', 90, 100, 12.5, 22],
+    [2318, '1:2', 'of the Bear', 'Light Leather', 1, 999, 1, 5],
+    [4304, '', '', 'Thick Leather', 400, 450, 3, 0],
+    [99999, '', '', 'Not ours', 1, 1, 1, 1],
   ],
 };
 const items = { 2318: ['Light Leather', 15, 0], 4304: ['Thick Leather', 50, 0], 2934: ['Ruined Leather Scraps', 3, 0], 25: ['Worn Shortsword', 7, 1] };
@@ -18,7 +18,14 @@ const ids = new Set([2318, 4304, 2934, 25]);
 const answer = (body, ok = true) => async () => ({ ok, status: ok ? 200 : 503, json: async () => body });
 
 test('feed: fields read by name, plain items of ours only, ts in ms', () => {
-  assert.deepEqual(parseFeed(feed, ids), { ts: 1797000000000, sample: false, rows: { 2318: [100, 12.5], 4304: [450, 3] } });
+  assert.deepEqual(parseFeed(feed, ids), { ts: 1797000000000, sample: false, rows: { 2318: [100, 12.5, 22], 4304: [450, 3, 0] } });
+});
+
+test('feed: an unknown stock never fails the reading, nor reads as 0', () => {
+  assert.deepEqual(parseFeed({ ...feed, fields: feed.fields.slice(0, -1) }, ids).rows, { 2318: [100, 12.5, null], 4304: [450, 3, null] });
+  const body = (qty) => ({ ...feed, rows: [[2318, '', '', 'Light Leather', 90, 100, 12.5, qty]] });
+  for (const qty of [null, undefined, '', 'n/a']) assert.deepEqual(parseFeed(body(qty), ids).rows, { 2318: [100, 12.5, null] });
+  assert.deepEqual(parseFeed(body('22'), ids).rows, { 2318: [100, 12.5, 22] });
 });
 
 test('feed: a missing field is an error', () => {
@@ -32,6 +39,7 @@ test('sample prices: from vendor prices, deterministic, no vendor-only items', (
   assert.equal(a.sample, true);
   assert.equal(a.rows[25], undefined);
   assert.equal(a.rows[2318][0] % 15, 0);
+  assert.ok(Number.isInteger(a.rows[2318][2]));
 });
 
 test('source: one read an hour, with the tool User-Agent', async () => {
