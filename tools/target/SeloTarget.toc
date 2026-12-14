@@ -1,0 +1,12 @@
+## Interface: 16001
+## Title: Selo: Target
+## Group: Selo
+## Dependencies: Selo
+## Notes: One click targets and marks the mobs picked in Farm Ticker.
+## Author: tools-factory
+## Version: 1.0.0
+## SavedVariables: TargetDB
+
+locale.lua
+core.lua
+ui.lua

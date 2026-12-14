@@ -20,7 +20,7 @@ One folder that WoW loads as is, under the name of its `.toc`, `Selo` (root `CLA
 
 ## Testing
 
-No command: there is no code to parse or run. The check is manual, in game: the addon list shows one « Selo » line, collapsible, with « Selo: Bar » and « Selo: Stockpile » under it.
+No command: there is no code to parse or run. The check is manual, in game: the addon list shows one « Selo » line, collapsible, with « Selo: Bar », « Selo: Stockpile » and « Selo: Target » under it.
 
 ## Local run
 

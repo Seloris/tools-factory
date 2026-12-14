@@ -13,3 +13,5 @@ components:
     path: tools/stockpile
   - name: farm-ticker
     path: tools/farm-ticker
+  - name: target
+    path: tools/target
